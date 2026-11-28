@@ -40,15 +40,15 @@ class SerialActionQueueTest {
     fun higherPriorityGoesFirstThenFifo() = runBlocking {
         val q = SerialActionQueue(scope, gapMs = 0)
         val order = Collections.synchronizedList(mutableListOf<String>())
-        val blocker = async { q.run("blocker") { delay(150); order += "blocker" } }
-        delay(30)
+        val blocker = async { q.run("blocker") { delay(600); order += "blocker" } }
+        delay(150)
         val jobs = listOf(
             async { q.run("low", SerialActionQueue.Priority.LOW) { order += "low" } },
             async { q.run("n1") { order += "n1" } },
             async { q.run("high", SerialActionQueue.Priority.HIGH) { order += "high" } },
             async { q.run("n2") { order += "n2" } },
         )
-        delay(30)
+        delay(150)
         assertEquals("blocker", q.state.value.running)
         assertEquals(listOf("high", "n1", "n2", "low"), q.state.value.waiting)
         (jobs + blocker).awaitAll()

@@ -76,11 +76,13 @@ class SerialActionQueue(
                 publish(running = e?.label)
                 e
             } ?: return
-            next.done.complete(execute(next))
+            val result = execute(next)
+            // Update the visible state before waking the caller, so callers always see a consistent count.
             lock.withLock {
                 completed++
                 publish(running = null)
             }
+            next.done.complete(result)
             delay(gapMs)
         }
     }
