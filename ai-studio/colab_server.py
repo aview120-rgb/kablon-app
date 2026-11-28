@@ -35,6 +35,7 @@ VIDEO_MODEL = "Lightricks/LTX-Video"
 TRANSLATE_MODEL = "Helsinki-NLP/opus-mt-tc-big-he-en"
 T5_LOCAL = "/content/t5_bf16"          # עותק bf16 מקומי של מקודד הטקסט (טעינה מהירה)
 OUT_DIR = "/content/ai_outputs"
+APP_HTML_URL = "https://raw.githubusercontent.com/aview120-rgb/kablon-app/ccr-b03e1fcc-0mr0po/ai-studio/index.html"
 os.makedirs(OUT_DIR, exist_ok=True)
 
 FPS = 24
@@ -479,12 +480,35 @@ with gr.Blocks(title="סטודיו AI", css=CSS, theme=gr.themes.Soft()) as demo
     hb[3].click(api_video_status, [a1], [a_out, a_file], api_name="video_status", concurrency_limit=20)
     hb[4].click(api_cancel_video, [a1], a_out, api_name="cancel_video", concurrency_limit=5)
 
+# טעינת אפליקציית הטלפון כדי שהשרת יגיש אותה בכתובת /app (בלי העתקה והדבקה של קישור)
+APP_HTML = globals().get("APP_HTML_EMBED")
+if not APP_HTML:
+    try:
+        import urllib.request
+        APP_HTML = urllib.request.urlopen(APP_HTML_URL, timeout=30).read().decode("utf-8")
+    except Exception as e:
+        APP_HTML = None
+        print("⚠️ לא ניתן לטעון את אפליקציית הטלפון:", e)
+
 demo.queue(max_size=64)
 demo.launch(share=True, prevent_thread_lock=True, allowed_paths=[OUT_DIR], show_error=True, quiet=True)
+if APP_HTML:
+    from starlette.routing import Route
+    from starlette.responses import HTMLResponse
+
+    async def _app_page(request):
+        return HTMLResponse(APP_HTML, headers={"Cache-Control": "no-store"})
+    demo.app.router.routes.insert(0, Route("/app", _app_page, methods=["GET"]))
 time.sleep(2)
+_base = (demo.share_url or demo.local_url or "").rstrip("/")
 print("\n" + "=" * 60)
-print("✅ השרת פועל! העתיקו את הקישור הבא לאפליקציה בטלפון:")
-print("   ", demo.share_url)
+if APP_HTML:
+    print("✅ השרת פועל! לחצו על הקישור הבא כדי לפתוח את האפליקציה בטלפון:")
+    print("   ", _base + "/app")
+    print("\n(או הדביקו את הקישור הזה בקובץ index.html:", _base, ")")
+else:
+    print("✅ השרת פועל! העתיקו את הקישור הבא לאפליקציה בטלפון:")
+    print("   ", _base)
 print("=" * 60)
 print("השאירו את התא הזה רץ. הקישור תקף כ-72 שעות או עד לכיבוי ה-Colab.")
 try:

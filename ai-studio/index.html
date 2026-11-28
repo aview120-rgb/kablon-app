@@ -50,10 +50,10 @@ input[type=range]{padding:0;accent-color:var(--acc)}
 <body>
 <header>
   <h1>🎬 סטודיו AI</h1>
-  <span id="statusDot" class="dot"><i></i><span id="statusText">מנותק</span></span>
+  <span id="statusDot" class="dot" style="cursor:pointer"><i></i><span id="statusText">מנותק</span></span>
 </header>
 <main>
-  <section class="card">
+  <section class="card" id="serverCard">
     <label for="serverUrl">קישור השרת מ-Google Colab</label>
     <input id="serverUrl" type="url" inputmode="url" placeholder="https://xxxx.gradio.live" autocomplete="off">
     <div class="gap"></div>
@@ -371,6 +371,14 @@ input[type=range]{padding:0;accent-color:var(--acc)}
 
   // ---------- אתחול ----------
   try { $("serverUrl").value = localStorage.getItem(LS_URL) || ""; } catch(e) {}
+  // כשהאפליקציה נפתחת ישירות מהשרת (קישור /app) - הכתובת ממולאת אוטומטית
+  var servedByServer = /^https?:$/.test(location.protocol) && /\/app\/?$/.test(location.pathname);
+  if (servedByServer) {
+    $("serverUrl").value = location.origin;
+    try { localStorage.setItem(LS_URL, location.origin); } catch(e) {}
+    $("serverCard").classList.add("hidden");
+  }
+  $("statusDot").addEventListener("click", function(){ $("serverCard").classList.toggle("hidden"); });
   $("serverUrl").addEventListener("input", function(){ try { localStorage.setItem(LS_URL, $("serverUrl").value.trim()); } catch(e) {} setConn(false); });
   $("btnCheck").addEventListener("click", function(){ checkConnection(false); });
   $("tabImg").addEventListener("click", function(){ switchTab(true); });
