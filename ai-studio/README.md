@@ -1,11 +1,19 @@
 # 🎬 סטודיו AI – תמונות וסרטונים מהטלפון
 
+## הדרך הקלה (מומלץ)
+1. פתחו את הקישור: https://colab.research.google.com/github/aview120-rgb/kablon-app/blob/ccr-b03e1fcc-0mr0po/ai-studio/AI_Studio.ipynb
+2. התחברו לחשבון Google ולחצו על כפתור ההפעלה ▶️ של התא (באזהרה בחרו **Run anyway**).
+3. חכו כ-10–15 דקות בפעם הראשונה. בסוף יופיע קישור שמסתיים ב-`/app`. לחצו עליו והאפליקציה תיפתח, כבר מחוברת.
+
+---
+
 | קובץ | תפקיד |
 |---|---|
 | `colab_server.py` | השרת שרץ ב-Google Colab (מודלים SDXL-Turbo ו-LTX-Video) |
-| `index.html` | אפליקציית הטלפון (עברית, RTL) |
+| `index.html` | אפליקציית הטלפון (עברית, RTL) – מוגשת גם אוטומטית מהשרת בכתובת `/app` |
+| `AI_Studio.ipynb` | מחברת Colab מוכנה (תא אחד, מוגדרת ל-T4) – נוצרת ע"י `build_notebook.py` |
 
-## הפעלה (פעם אחת בכל פעם שעובדים)
+## דרך ידנית (חלופה)
 1. פתחו את https://colab.research.google.com וצרו מחברת חדשה (New notebook).
 2. בתפריט בחרו **Runtime ← Change runtime type ← T4 GPU** ושמרו.
 3. העתיקו את **כל** התוכן של `colab_server.py` לתא אחד ולחצו ▶️.
