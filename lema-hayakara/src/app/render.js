@@ -143,6 +143,23 @@ export class Preview {
       }
       ctx.restore();
     }
+    if (this.paintPath && this.paintPath.pts.length > 1) {
+      // the mark being drawn for "paint by marking"
+      const pp = this.paintPath;
+      ctx.save();
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.beginPath();
+      pp.pts.forEach((p, i) => (i ? ctx.lineTo(p.x * s, p.y * s) : ctx.moveTo(p.x * s, p.y * s)));
+      if (pp.type === 'brush') {
+        ctx.globalAlpha = 0.45; ctx.strokeStyle = pp.color; ctx.lineWidth = Math.max(2, pp.radius * 2 * s); ctx.stroke();
+      } else {
+        ctx.closePath();
+        ctx.globalAlpha = 0.25; ctx.fillStyle = pp.color; ctx.fill();
+        ctx.globalAlpha = 1; ctx.setLineDash([6, 4]); ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.stroke();
+        ctx.strokeStyle = pp.color; ctx.lineWidth = 2; ctx.stroke();
+      }
+      ctx.restore();
+    }
     if (this.limit < this.total && lastPos) {
       // needle marker
       ctx.beginPath();
@@ -181,6 +198,7 @@ export class Preview {
       const arr = [...pts.values()];
       if (arr.length === 1) {
         const [x, y] = arr[0];
+        if (down) down.max = Math.max(down.max || 0, Math.hypot(x - down.x, y - down.y));
         if (dragging && down) {
           // screen-pixel delta / scale: stays right even if the stage is resized mid-drag
           this.onDrag?.((x - down.x) / this.view.scale, (y - down.y) / this.view.scale);
@@ -204,7 +222,8 @@ export class Preview {
     });
     const up = (e) => {
       if (down && pts.size === 1 && e.type === 'pointerup') {
-        const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+        // the furthest the finger went (a closed loop ends where it started, but it is not a tap)
+        const moved = Math.max(down.max || 0, Math.hypot(e.clientX - down.x, e.clientY - down.y));
         if (dragging) {
           if (moved > 4) this.onDragEnd?.((e.clientX - down.x) / this.view.scale, (e.clientY - down.y) / this.view.scale);
           else { this.onDragEnd?.(0, 0); this.onTap?.(this.toMm(e.clientX, e.clientY)); }

@@ -1220,6 +1220,7 @@ window.addEventListener('keydown', (e) => {
 let selectMode = false;
 let selected = null; // { obj, shapeIndex }
 function setSelectMode(on) {
+  if (on && typeof paintMode !== 'undefined' && paintMode) setPaintMode(false);
   selectMode = on;
   $('#btnSelect').classList.toggle('on', on);
   if (!on) clearSelection();
@@ -1359,12 +1360,19 @@ function deleteSelectedObject() {
 }
 function recolorSelectedPart(color) {
   if (!selected || selected.shapeIndex < 0) return;
-  const o = selected.obj;
+  selected = recolorShape(selected.obj, selected.shapeIndex, color) || selected;
+  showSelection();
+  renderPanel();
+  scheduleCompile(0);
+}
+
+// Give one shape of an object a new colour; it stays linked to its word/object. Returns the new selection.
+function recolorShape(o, shapeIndex, color) {
   const c = color.toLowerCase();
-  if (o.shapes.length === 1) { o.color = c; }
-  else {
-    const full = o.type === 'text' ? fullIndexOf(o, selected.shapeIndex) : -1;
-    const [sh] = o.shapes.splice(selected.shapeIndex, 1);
+  if (o.shapes.length === 1) { o.color = c; return { obj: o, shapeIndex: 0 }; }
+  {
+    const full = o.type === 'text' ? fullIndexOf(o, shapeIndex) : -1;
+    const [sh] = o.shapes.splice(shapeIndex, 1);
     const n = { ...o, id: newId(), name: (o.type === 'text' ? 'אות בצבע אחר – ' : (o.name || 'חלק') + ' – ') + colorName(c), color: c, shapes: [sh], type: 'region', linkTo: groupKey(o) };
     delete n.text;
     if (o.type === 'text') {
@@ -1373,11 +1381,8 @@ function recolorSelectedPart(color) {
     }
     const idx = P.objects.indexOf(o);
     P.objects.splice(idx + 1, 0, n);
-    selected = { obj: n, shapeIndex: 0 };
+    return { obj: n, shapeIndex: 0 };
   }
-  showSelection();
-  renderPanel();
-  scheduleCompile(0);
 }
 
 // A text and the letters that were given another colour (or parts painted by marking) stay one group:
@@ -1399,13 +1404,29 @@ function translateObject(o, dx, dy) {
 }
 
 preview.onTap = (mm) => {
+  if (paintMode && P) {
+    const h = hitTest(mm);
+    if (!h || h.shapeIndex < 0) { toast('לחצו על חלק ברקמה, או סמנו מסביב לאזור'); return; }
+    if (h.obj.color.toLowerCase() === paint.color.toLowerCase()) return;
+    recolorShape(h.obj, h.shapeIndex, paint.color);
+    toast('נצבע ✓ (אפשר לבטל עם ↶)');
+    renderPanel();
+    scheduleCompile(0);
+    return;
+  }
   if (!selectMode || !P) return;
   const h = hitTest(mm);
   if (!h) { clearSelection(); return; }
   selected = h;
   showSelection();
 };
+let paintStart = null;
 preview.onDragStart = (mm) => {
+  if (paintMode) {
+    paintStart = mm;
+    preview.paintPath = { type: paint.tool, pts: [mm], color: paint.color, radius: paint.size / 2 };
+    return true;
+  }
   if (!selectMode) return false;
   const h = hitTest(mm);
   if (!h) return false;
@@ -1413,8 +1434,24 @@ preview.onDragStart = (mm) => {
   preview.selection = selectionOverlay();
   return true;
 };
-preview.onDrag = (dx, dy) => { if (preview.selection) preview.selection.offset = { x: dx, y: dy }; };
+preview.onDrag = (dx, dy) => {
+  if (paintMode && preview.paintPath && paintStart) {
+    const q = { x: paintStart.x + dx, y: paintStart.y + dy };
+    const pts = preview.paintPath.pts, last = pts[pts.length - 1];
+    if (Math.hypot(q.x - last.x, q.y - last.y) > 0.25 / Math.max(0.2, preview.view.scale / 10)) pts.push(q);
+    return;
+  }
+  if (preview.selection) preview.selection.offset = { x: dx, y: dy };
+};
 preview.onDragEnd = (dx, dy) => {
+  if (paintMode) {
+    const pp = preview.paintPath;
+    preview.paintPath = null; paintStart = null;
+    preview.request();
+    if (!pp || pp.pts.length < 3 || Math.hypot(dx, dy) < 0.05) return;
+    applyPaint(pp.type === 'brush' ? { type: 'brush', pts: pp.pts, radius: pp.radius } : { type: 'lasso', pts: pp.pts });
+    return;
+  }
   if (!selected) return;
   if (Math.hypot(dx, dy) > 0.05) {
     // the whole word moves – including letters that were given another colour
@@ -1423,6 +1460,88 @@ preview.onDragEnd = (dx, dy) => {
   }
   showSelection();
 };
+
+// ---------------- paint by marking ----------------
+// Choose a colour, draw round an area (or brush over it) – exactly that part gets the colour.
+// A tap on a part colours the whole part. Undo (↶) undoes every step.
+const PAINT_COLORS = ['#c8102e', '#e4572e', '#f2a900', '#ffd100', '#2e7d32', '#7cb342', '#1565c0', '#4fc3f7', '#6a1b9a', '#ec407a', '#6d4c41', '#000000', '#9e9e9e', '#ffffff', '#c5a253'];
+let paintMode = false;
+let paint = { color: '#c8102e', tool: 'lasso', size: 2 };
+function setPaintMode(on) {
+  if (on && selectMode) setSelectMode(false);
+  paintMode = on;
+  $('#btnPaint').classList.toggle('on', on);
+  preview.paintPath = null;
+  if (!on) { $('#selBar').hidden = true; requestAnimationFrame(() => preview.fit()); return; }
+  drawPaintBar();
+  // the bar takes some room – show the whole design again
+  requestAnimationFrame(() => preview.fit());
+}
+function drawPaintBar() {
+  const bar = $('#selBar');
+  const mine = uniqueColors().filter((c) => !PAINT_COLORS.includes(c));
+  const sw = (c) => `<button class="pswatch ${paint.color === c ? 'on' : ''}" data-pc="${c}" style="background:${c}" aria-label="${esc(colorName(c))}" title="${esc(colorName(c))}"></button>`;
+  bar.innerHTML = `
+    <div class="selrow"><b class="grow">🎨 צביעה לפי סימון</b><button data-pa="done">✓ סיום</button></div>
+    <div class="paint-help">1. בוחרים צבע · 2. ${paint.tool === 'lasso' ? 'מקיפים באצבע את מה שרוצים לצבוע' : 'מעבירים מברשת על מה שרוצים לצבוע'} · לחיצה על חלק צובעת אותו כולו</div>
+    <div class="pswatches">${mine.map(sw).join('')}${PAINT_COLORS.map(sw).join('')}<label class="pswatch more" title="צבע אחר">＋<input type="color" value="${paint.color}" data-pa="pick" /></label></div>
+    <div class="selrow"><div class="seg small" style="flex:1"><button data-pt="lasso" class="${paint.tool === 'lasso' ? 'on' : ''}">⭕ סימון מסביב</button><button data-pt="brush" class="${paint.tool === 'brush' ? 'on' : ''}">🖌️ מברשת</button></div>
+      ${paint.tool === 'brush' ? `<label class="dirpick">עובי<input type="range" min="0.5" max="8" step="0.5" value="${paint.size}" data-pa="size" style="width:90px" /></label>` : ''}</div>`;
+  bar.hidden = false;
+  $$('[data-pc]', bar).forEach((b) => (b.onclick = () => { paint.color = b.dataset.pc; drawPaintBar(); }));
+  $$('[data-pt]', bar).forEach((b) => (b.onclick = () => { paint.tool = b.dataset.pt; drawPaintBar(); }));
+  $('[data-pa="pick"]', bar).oninput = (e) => { paint.color = e.target.value.toLowerCase(); };
+  $('[data-pa="pick"]', bar).onchange = () => drawPaintBar();
+  const size = $('[data-pa="size"]', bar);
+  if (size) size.oninput = (e) => { paint.size = +e.target.value; };
+  $('[data-pa="done"]', bar).onclick = () => setPaintMode(false);
+}
+$('#btnPaint').onclick = () => setPaintMode(!paintMode);
+
+async function applyPaint(region) {
+  const color = paint.color.toLowerCase();
+  const objs = P.objects.filter((o) => o.visible !== false && o.shapes && o.shapes.length);
+  if (!objs.length) return;
+  busy(true, 'צובע…');
+  let res;
+  try { res = await call('paint', { objects: objs.map((o) => ({ id: o.id, shapes: o.shapes })), region }); }
+  catch (e) { toast('הצביעה נכשלה: ' + e.message); return; }
+  finally { busy(false); }
+  let changed = 0, textCut = false;
+  for (const r of res) {
+    const o = P.objects.find((x) => x.id === r.id);
+    if (!o || o.color.toLowerCase() === color) continue;
+    const cutIdx = new Set(r.parts.map((pt) => pt.index));
+    const wholeIdx = new Set(r.inside);
+    // everything of this object is inside the mark: the object just changes colour
+    if (!r.parts.length && wholeIdx.size === o.shapes.length) { o.color = color; changed++; continue; }
+    if (o.type === 'text' && !r.parts.length) {
+      // whole letters: each becomes a coloured letter of the same word (text stays editable)
+      [...wholeIdx].sort((a, b) => b - a).forEach((i) => recolorShape(o, i, color));
+      changed++;
+      continue;
+    }
+    const newShapes = [];
+    const keep = [];
+    o.shapes.forEach((sh, i) => {
+      if (wholeIdx.has(i)) newShapes.push(sh);
+      else if (cutIdx.has(i)) { const pt = r.parts.find((q) => q.index === i); newShapes.push(...pt.inside); keep.push(...pt.outside); }
+      else keep.push(sh);
+    });
+    if (!newShapes.length) continue;
+    if (o.type === 'text') { textCut = true; o.type = 'region'; delete o.text; }
+    o.shapes = keep;
+    const n = { ...o, id: newId(), name: 'צבוע – ' + colorName(color), color, shapes: newShapes, type: 'region', linkTo: groupKey(o) };
+    delete n.text; delete n.letterOf;
+    P.objects.splice(P.objects.indexOf(o) + 1, 0, n);
+    changed++;
+  }
+  if (!changed) { toast('לא נצבע כלום – סמנו על הרקמה עצמה (או שהחלק כבר בצבע הזה)'); return; }
+  if (textCut) toast('חלק מאות נצבע. הטקסט הזה הפך לצורה – אפשר להזיז ולצבוע אותו, אבל לא לשנות את המילים.', 5000);
+  else toast('נצבע ✓ (אפשר לבטל עם ↶)');
+  renderPanel();
+  scheduleCompile(0);
+}
 
 // ---------------- image cleanup: erase / restore / magic eraser ----------------
 async function imageCleanupDialog() {
@@ -1511,13 +1630,26 @@ async function imageCleanupDialog() {
 function loadImageEl(url) { return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; }); }
 
 // ---------------- ready-made shapes ----------------
+const LIB_CATS = [
+  ['hearts', '❤ לבבות', ['heart', 'heartframe', 'twohearts', 'heartinheart', 'threehearts', 'heartwings', 'heartcircle', 'heartballoon', 'heartarrow']],
+  ['flowers', '🌸 פרחים ועלים', ['flower', 'daisy', 'tulip', 'rose', 'sunflower', 'flower5', 'blossom', 'leaf', 'wreath', 'olive', 'clover']],
+  ['judaica', '✡ יהדות', ['magen', 'magencircle', 'menorah', 'candles', 'cup', 'pomegranate', 'hamsa', 'crown']],
+  ['frames', '▢ מסגרות', ['ring', 'oval', 'rect', 'rounded', 'double', 'banner', 'scroll']],
+  ['more', '⭐ עוד', null],
+];
+let libCat = 'hearts';
 function shapesPanelHtml() {
+  const listed = new Set(LIB_CATS.flatMap((c) => c[2] || []));
+  const cat = LIB_CATS.find((c) => c[0] === libCat) || LIB_CATS[0];
+  const items = cat[2] ? cat[2].map((id) => LIBRARY.find((x) => x.id === id)).filter(Boolean) : LIBRARY.filter((x) => !listed.has(x.id));
   return `<div class="card" style="margin-top:14px"><b>צורות מוכנות</b>
-    <div class="hint">לבבות, כוכבים, מגן דוד, מסגרות, פרחים ועוד – לחצו כדי להוסיף.</div>
-    <div class="lib-grid">${LIBRARY.map((it) => `<button class="lib-item" data-lib="${it.id}" title="${esc(it.label)}"><svg viewBox="-4 -4 58 58"><path d="${librarySvgPath(it.id)}" fill="#7a2e5c" fill-rule="nonzero"/></svg><small>${esc(it.label)}</small></button>`).join('')}</div></div>`;
+    <div class="hint">לחצו על צורה כדי להוסיף אותה לעיצוב.</div>
+    <div class="chips" id="libCats" style="margin:8px 0">${LIB_CATS.map(([id, l]) => `<button data-lc="${id}" class="${id === cat[0] ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="lib-grid">${items.map((it) => `<button class="lib-item" data-lib="${it.id}" title="${esc(it.label)}"><svg viewBox="-4 -4 58 58"><path d="${librarySvgPath(it.id)}" fill="#7a2e5c" fill-rule="nonzero"/></svg><small>${esc(it.label)}</small></button>`).join('')}</div></div>`;
 }
 function bindShapesPanel(el) {
   $$('[data-lib]', el).forEach((b) => (b.onclick = () => shapeDialog(b.dataset.lib)));
+  $$('[data-lc]', el).forEach((b) => (b.onclick = () => { libCat = b.dataset.lc; renderPanel(); }));
 }
 function shapeDialog(id) {
   const item = LIBRARY.find((x) => x.id === id);

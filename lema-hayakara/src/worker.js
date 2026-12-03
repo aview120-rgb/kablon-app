@@ -7,6 +7,7 @@ import { readDST, readEXP, readPES, readJEF } from './engine/formats.js';
 import { patternToObjects } from './engine/design.js';
 import { makeBackground } from './engine/background.js';
 import { libraryShapes, outlineBand } from './engine/library.js';
+import { paintSplit } from './engine/paint.js';
 
 const BASE = new URL('./', self.location.href.replace(/assets\/[^/]*$/, '')).href;
 const ROOT = (() => {
@@ -64,6 +65,9 @@ const handlers = {
       onProgress: (msg) => self.postMessage({ progress: msg }),
     });
     return { result: res, transfer: [res.data.buffer] };
+  },
+  async paint({ objects, region }) {
+    return { result: paintSplit(objects, region) };
   },
   async libShape({ id, widthMm }) {
     return { result: libraryShapes(id, widthMm) };

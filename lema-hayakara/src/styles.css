@@ -193,3 +193,14 @@ details.more summary { cursor: pointer; font-weight: 600; color: var(--brand); p
 .selbar .seg.small button { border: 0; border-radius: 0; }
 .dirpick { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--muted); }
 .dirpick select { padding: 5px 6px; font-size: 0.85rem; }
+
+/* paint by marking */
+.paint-help { font-size: 0.86rem; color: var(--muted); }
+.pswatches { display: flex; flex-wrap: nowrap; gap: 7px; overflow-x: auto; padding: 3px 2px 5px; scrollbar-width: thin; }
+.pswatch { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(0,0,0,0.15); padding: 0; position: relative; flex: none; box-shadow: inset 0 0 0 2px #fff; }
+.pswatch.on { outline: 3px solid var(--brand); outline-offset: 2px; }
+.pswatch.more { display: grid; place-items: center; background: #fff; font-size: 1.3rem; color: var(--brand); cursor: pointer; overflow: hidden; }
+.pswatch.more input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+#btnPaint.on, #btnSelect.on { background: var(--brand); color: #fff; }
+.editor-body > * { min-width: 0; }
+.selbar { max-width: 100%; overflow: hidden; }
