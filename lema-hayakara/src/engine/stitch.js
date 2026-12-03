@@ -1,7 +1,7 @@
 // Stitch generation: tatami fill, satin, running stitch, underlay, travel.
 // Output: arrays of points {x, y, j?: true (jump), t?: true (trim before)} in mm.
 import { rotatePoint, pointInShape, offsetRing, ringArea, dist, ringLength } from './geom.js';
-import { satinShape, centerlines } from './satin.js';
+import { satinShape, columnShape, centerlines } from './satin.js';
 
 export const DEFAULTS = {
   fillSpacing: 0.42,      // mm between fill rows
@@ -123,9 +123,9 @@ export function fillShape(shape, opt = {}) {
       const xb = r.seg[1] + (r.seg[1] - r.seg[0] > 0.6 ? pc : 0);
       const fwd = i % 2 === 0;
       if (satin && xb - xa <= o.satinMax * 1.6) {
-        // satin: needle alternates left/right edge every row
-        pts.push({ x: fwd ? xa : xb, y: r.y });
-        pts.push({ x: fwd ? xb : xa, y: r.y + spacing / 2 });
+        // satin: one continuous zigzag – a crossing every half row, the same density as the turning satin
+        pts.push({ x: xa, y: r.y });
+        pts.push({ x: xb, y: r.y + spacing / 2 });
       } else {
         const k = Math.round(r.y / spacing);
         pts.push(...tatamiRow(xa, xb, r.y, k, o.stitchLength, fwd));
@@ -282,13 +282,15 @@ export function stitchShape(shape, opt, start) {
     }
     return line;
   }
-  const isSatin = kind === 'satin' || (kind === 'auto' && width <= o.satinMax * 0.8);
+  // strokes up to ~1 cm wide are sewn as a continuous column (long stitches are split, staggered)
+  const isSatin = kind === 'satin' || kind === 'column' || (kind === 'auto' && width <= (o.isText && !o.classicSatin ? o.satinMax * 1.35 : o.satinMax * 0.8));
   let angle = o.angle;
   if (angle === undefined || angle === null) {
     angle = isSatin ? bestSatinAngle(shape, o) : Math.PI / 4;
   }
   if (isSatin && kind !== 'fill' && (o.angle === undefined || o.angle === null) && o.turning !== false) {
-    const sat = satinShape(shape, o);
+    // continuous column along each stroke (default); the older piecewise satin only as a fallback
+    const sat = (o.classicSatin ? null : columnShape(shape, o)) || satinShape(shape, o);
     if (sat) {
       // all centre-line underlays first, then every satin column on top
       if (sat.underlays.length) {
@@ -301,6 +303,8 @@ export function stitchShape(shape, opt, start) {
       // leftover spots (serif balls, junction corners): small satin patches sewn first, so the columns cover their edges,
       // laid in the direction that crosses them best so they blend into the stroke
       const patches = [];
+      // short side strokes (serifs, little arms) first, so the main columns lie on top of their joins
+      if (sat.spurs) patches.push(...sat.spurs);
       for (const g of sat.gaps) {
         // a blob gets its own small turning-satin column; fall back to straight satin
         const sub = g.width && g.width > 2.2 ? satinShape(g, { ...o, underlay: false, pullComp: 0.05 }) : null;
@@ -330,6 +334,41 @@ export function stitchShape(shape, opt, start) {
           }
           pts.push(...gj); pos = pts[pts.length - 1];
         }
+      }
+      if (sat.centres) {
+        // continuous columns: for each stroke, the centre underlay runs one way and the satin column
+        // comes straight back over it – no jumps inside a stroke, every stroke sewn start to end
+        const left = sat.runs.map((z, i) => ({ z, c: sat.centres[i] }));
+        let cur = pos || (pts.length ? pts[pts.length - 1] : null);
+        while (left.length) {
+          let bi = 0, bd = Infinity, rev = false;
+          left.forEach((it, i) => {
+            const a = it.c ? it.c[0] : it.z[0], b = it.c ? it.c[it.c.length - 1] : it.z[it.z.length - 1];
+            const da = cur ? dist(cur, a) : 0, db = cur ? dist(cur, b) : 0;
+            if (da < bd) { bd = da; bi = i; rev = false; }
+            if (db < bd) { bd = db; bi = i; rev = true; }
+          });
+          const it = left.splice(bi, 1)[0];
+          let seq = [];
+          if (it.c) {
+            const ul = rev ? it.c.slice().reverse() : it.c;
+            seq.push(...ul);
+            // the column starts where the underlay ended
+            let z = it.z;
+            if (dist(z[0], ul[ul.length - 1]) > dist(z[z.length - 1], ul[ul.length - 1])) z = z.slice().reverse();
+            seq.push(...z);
+          } else seq = rev ? it.z.slice().reverse() : it.z.slice();
+          if (cur && pts.length) {
+            const d = dist(cur, seq[0]);
+            if (d > 1.2) {
+              if (segmentInside(cur, seq[0], shape)) pts.push(...runLine([cur, seq[0]], o.runLength).slice(1, -1));
+              else seq[0] = { ...seq[0], j: true, t: d > o.trimDistance };
+            }
+          }
+          pts.push(...seq);
+          cur = pts[pts.length - 1];
+        }
+        return pts;
       }
       const top = joinRuns(sat.runs, pos, shape, o);
       if (pts.length && top.length) {

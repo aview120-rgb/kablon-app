@@ -339,3 +339,281 @@ export function centerlines(shape) {
   }
   return out;
 }
+
+/**
+ * Continuous satin along the letter ("עמודה רציפה").
+ * Every stroke of the shape is sewn as ONE satin column from one end to the other, turning with the
+ * letter (a ר is one band from its top end round the corner to its foot) – no part is sewn, left and
+ * patched later. Strokes are joined through junctions where they continue straight on; the stitch
+ * spacing is kept even on the outer edge of curves, and inner-curve stitches are shortened instead
+ * of piling up.
+ * Returns { runs, underlays, gaps, dirs } like satinShape.
+ */
+export function columnShape(shape, o) {
+  const width = shape.width || 3;
+  const res = Math.max(0.035, Math.min(0.09, width / 26));
+  const rings = [shape.outer, ...shape.holes];
+  const { mask, w, h, ox, oy } = rasterizeRings(rings, res, 3, 'evenodd');
+  let count = 0;
+  for (let i = 0; i < mask.length; i++) count += mask[i];
+  if (count < 12) return null;
+  const dt = distanceTransform(mask, w, h);
+  const inside = (x, y) => {
+    const px = Math.floor((x - ox) / res), py = Math.floor((y - oy) / res);
+    return px >= 0 && py >= 0 && px < w && py < h && mask[py * w + px] === 1;
+  };
+  const dtAt = (x, y) => {
+    const px = Math.min(w - 1, Math.max(0, Math.floor((x - ox) / res))), py = Math.min(h - 1, Math.max(0, Math.floor((y - oy) / res)));
+    return dt[py * w + px] * res;
+  };
+  // ---- skeleton, short spurs pruned
+  let skel = thin(mask, w, h);
+  let paths = branches(skel, w, h);
+  for (let pass = 0; pass < 4; pass++) {
+    let pruned = false;
+    const keep = [];
+    for (const p of paths) {
+      const tip = p.startNode <= 1 || p.endNode <= 1;
+      const junction = p.startNode >= 3 || p.endNode >= 3;
+      if (tip && junction) {
+        const j = p.startNode >= 3 ? p.px[0] : p.px[p.px.length - 1];
+        if (p.px.length < dt[j] * 1.35) { pruned = true; continue; }
+      }
+      keep.push(p);
+    }
+    if (!pruned) break;
+    skel = new Uint8Array(w * h);
+    for (const p of keep) for (const i of p.px) skel[i] = 1;
+    paths = branches(skel, w, h);
+  }
+  const P = (i) => ({ x: i % w, y: Math.floor(i / w) });
+  // ---- join branches into long strokes: at a junction the two branches that continue most
+  // straight into each other become one stroke
+  const open = paths.filter((p) => !p.closed && p.px.length >= 2);
+  const ends = []; // { pi, end: 0|1, at, dir }
+  open.forEach((p, pi) => {
+    const n = p.px.length;
+    const k = Math.min(n - 1, Math.max(3, Math.round((width * 0.8) / res)));
+    for (const end of [0, 1]) {
+      const node = end === 0 ? p.startNode : p.endNode;
+      if (node < 3) continue;
+      const a = P(p.px[end === 0 ? 0 : n - 1]), b = P(p.px[end === 0 ? k : n - 1 - k]);
+      const L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      ends.push({ pi, end, at: a, dir: { x: (b.x - a.x) / L, y: (b.y - a.y) / L } });
+    }
+  });
+  const partner = new Map(); // key "pi:end" -> { pi, end }
+  const used = new Set();
+  const pairs = [];
+  for (let i = 0; i < ends.length; i++) for (let j = i + 1; j < ends.length; j++) {
+    const A = ends[i], B = ends[j];
+    if (A.pi === B.pi) continue;
+    if (Math.hypot(A.at.x - B.at.x, A.at.y - B.at.y) > Math.max(4, (width * 0.6) / res)) continue; // same junction
+    const dot = A.dir.x * B.dir.x + A.dir.y * B.dir.y;
+    if (dot < -0.4) pairs.push({ i, j, dot });
+  }
+  pairs.sort((a, b) => a.dot - b.dot);
+  for (const { i, j } of pairs) {
+    if (used.has(i) || used.has(j)) continue;
+    used.add(i); used.add(j);
+    partner.set(ends[i].pi + ':' + ends[i].end, { pi: ends[j].pi, end: ends[j].end });
+    partner.set(ends[j].pi + ':' + ends[j].end, { pi: ends[i].pi, end: ends[i].end });
+  }
+  const chains = [];
+  const seen = new Set();
+  const isTip = (pi, end) => (end === 0 ? open[pi].startNode : open[pi].endNode) <= 1;
+  const walkFrom = (pi, startEnd) => {
+    const seq = [];
+    let cur = pi, from = startEnd;
+    let closed = false;
+    const startTip = isTip(pi, startEnd);
+    let endTip = false, endPx = -1;
+    for (let guard = 0; guard < open.length + 1; guard++) {
+      seen.add(cur);
+      const px = open[cur].px;
+      seq.push(...(from === 0 ? px : px.slice().reverse()));
+      const outEnd = from === 0 ? 1 : 0;
+      const nx = partner.get(cur + ':' + outEnd);
+      if (!nx) { endTip = isTip(cur, outEnd); break; }
+      if (seen.has(nx.pi)) { closed = nx.pi === pi; break; }
+      cur = nx.pi; from = nx.end;
+    }
+    return { px: seq, closed, startTip, endTip };
+  };
+  // start at stroke ends that are free (tips or unpaired), then whatever is left are loops
+  open.forEach((p, pi) => {
+    if (seen.has(pi)) return;
+    for (const end of [0, 1]) if (!seen.has(pi) && !partner.has(pi + ':' + end)) chains.push(walkFrom(pi, end));
+  });
+  open.forEach((p, pi) => { if (!seen.has(pi)) chains.push(walkFrom(pi, 0)); });
+  for (const p of paths) if (p.closed) chains.push({ px: p.px, closed: true, startTip: false, endTip: false });
+
+  const toMm = (i) => ({ x: ox + ((i % w) + 0.5) * res, y: oy + (Math.floor(i / w) + 0.5) * res });
+  const sp = Math.max(0.12, (o.satinSpacing || 0.4) / 2); // distance between crossings on the outer edge
+  const fine = Math.min(0.05, sp / 3);
+  const pc = o.pullComp ?? 0.2;
+  const satinMax = o.satinMax || 7.5;
+  const cov = new Uint8Array(w * h);
+  const fillQuad = (a, b, c, d) => {
+    const q = [a, b, c, d].map((p) => ({ x: (p.x - ox) / res, y: (p.y - oy) / res }));
+    const minY = Math.max(0, Math.floor(Math.min(...q.map((p) => p.y)))), maxY = Math.min(h - 1, Math.ceil(Math.max(...q.map((p) => p.y))));
+    for (let y = minY; y <= maxY; y++) {
+      const yc = y + 0.5;
+      const xs = [];
+      for (let i = 0; i < 4; i++) {
+        const p = q[i], r = q[(i + 1) % 4];
+        if ((p.y <= yc && r.y > yc) || (r.y <= yc && p.y > yc)) xs.push(p.x + ((yc - p.y) / (r.y - p.y)) * (r.x - p.x));
+      }
+      if (xs.length < 2) continue;
+      const x0 = Math.max(0, Math.floor(Math.min(...xs) - 0.5)), x1 = Math.min(w - 1, Math.ceil(Math.max(...xs) + 0.5));
+      for (let x = x0; x <= x1; x++) cov[y * w + x] = 1;
+    }
+  };
+  const runs = [], underlays = [], dirs = [], spurs = [], centres = [], cand = [];
+  for (const ch of chains) {
+    if (ch.px.length < 3) continue;
+    let pts = ch.px.map(toMm);
+    pts = smoothPts(pts, Math.max(2, Math.round((width * 0.45) / res)), ch.closed);
+    pts = smoothPts(pts, Math.max(2, Math.round((width * 0.3) / res)), ch.closed);
+    pts = resample(pts, fine, ch.closed);
+    if (pts.length < 3) continue;
+    if (!ch.closed) {
+      // an end that runs into another stroke stops at that stroke's edge instead of crossing it
+      const trim = (fromStart) => {
+        const e = fromStart ? pts[0] : pts[pts.length - 1];
+        const cut = dtAt(e.x, e.y) * 0.8;
+        let acc = 0;
+        if (fromStart) { let i = 1; while (i < pts.length - 3 && acc < cut) { acc += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); i++; } pts = pts.slice(i - 1); }
+        else { let i = pts.length - 2; while (i > 2 && acc < cut) { acc += Math.hypot(pts[i].x - pts[i + 1].x, pts[i].y - pts[i + 1].y); i--; } pts = pts.slice(0, i + 2); }
+      };
+      if (!ch.startTip) trim(true);
+      if (!ch.endTip) trim(false);
+      if (pts.length < 3) continue;
+      // reach right into the stroke tips
+      const ext = (endIdx, prevIdx) => {
+        const e = pts[endIdx], q = pts[prevIdx];
+        let dx = e.x - q.x, dy = e.y - q.y;
+        const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+        const add = [];
+        const maxExt = Math.max(0.3, dtAt(e.x, e.y) * 1.8);
+        for (let t = fine; t <= maxExt; t += fine) {
+          const x = e.x + dx * t, y = e.y + dy * t;
+          if (!inside(x, y)) break;
+          add.push({ x, y });
+        }
+        return add;
+      };
+      const k = Math.min(pts.length - 1, Math.max(6, Math.round((width * 0.6) / fine)));
+      const head = ch.startTip ? ext(0, k).reverse() : [];
+      const tail = ch.endTip ? ext(pts.length - 1, pts.length - 1 - k) : [];
+      pts = head.concat(pts, tail);
+    }
+    const n = pts.length;
+    const K = Math.max(4, Math.round((width * 0.55) / fine));
+    const L = [], R = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[ch.closed ? (((i - K) % n) + n) % n : Math.max(0, i - K)];
+      const b = pts[ch.closed ? (i + K) % n : Math.min(n - 1, i + K)];
+      let tx = b.x - a.x, ty = b.y - a.y;
+      const ln = Math.hypot(tx, ty) || 1; tx /= ln; ty /= ln;
+      const nx = -ty, ny = tx;
+      const c = pts[i];
+      // in a turn the ray may run further to reach the outer corner; elsewhere it stops near the edge
+      // so it never pokes into a neighbouring stroke
+      const a2 = pts[ch.closed ? (((i - 2 * K) % n) + n) % n : Math.max(0, i - 2 * K)], b2 = pts[ch.closed ? (i + 2 * K) % n : Math.min(n - 1, i + 2 * K)];
+      const t1x = c.x - a2.x, t1y = c.y - a2.y, t2x = b2.x - c.x, t2y = b2.y - c.y;
+      const cosT = (t1x * t2x + t1y * t2y) / ((Math.hypot(t1x, t1y) * Math.hypot(t2x, t2y)) || 1);
+      const maxRay = Math.min(satinMax * 0.6, Math.max(0.45, dtAt(c.x, c.y) * (cosT < 0.8 ? 1.9 : 1.35)));
+      const march = (sx) => { let t = 0; const st = res * 0.5; while (t < maxRay && inside(c.x + nx * sx * (t + st), c.y + ny * sx * (t + st))) t += st; return t; };
+      const tl = march(1), tr = march(-1);
+      L.push({ x: c.x + nx * (tl + pc), y: c.y + ny * (tl + pc), d: tl });
+      R.push({ x: c.x - nx * (tr + pc), y: c.y - ny * (tr + pc), d: tr });
+    }
+    // steady edges (the raster edge search jitters a little)
+    const sm = (arr) => arr.map((q, i) => {
+      let sx = 0, sy = 0, c = 0;
+      for (let k2 = -3; k2 <= 3; k2++) { const j = ch.closed ? (((i + k2) % n) + n) % n : Math.max(0, Math.min(n - 1, i + k2)); sx += arr[j].x; sy += arr[j].y; c++; }
+      return { x: sx / c, y: sy / c, d: q.d };
+    });
+    const Ls = sm(L), Rs = sm(R);
+    for (let i = 0; i < n; i++) { L[i] = Ls[i]; R[i] = Rs[i]; }
+    // pick the crossings: even spacing on whichever edge travels further (the outer edge of a curve)
+    const pick = [0];
+    let accL = 0, accR = 0;
+    for (let i = 1; i < n; i++) {
+      accL += Math.hypot(L[i].x - L[i - 1].x, L[i].y - L[i - 1].y);
+      accR += Math.hypot(R[i].x - R[i - 1].x, R[i].y - R[i - 1].y);
+      const cen = Math.hypot(pts[i].x - pts[pick[pick.length - 1]].x, pts[i].y - pts[pick[pick.length - 1]].y);
+      if (Math.max(accL, accR, cen) >= sp && cen >= sp * 0.3) { pick.push(i); accL = 0; accR = 0; }
+    }
+    if (pick[pick.length - 1] !== n - 1) pick.push(n - 1);
+    const zig = [];
+    let prev = -1;
+    for (let k = 0; k < pick.length; k++) {
+      const i = pick[k];
+      if (L[i].d + R[i].d < 0.12) continue;
+      const leftSide = zig.length % 2 === 0;
+      let pnt = leftSide ? L[i] : R[i];
+      if (prev >= 0) {
+        // short stitch on the inner side of a tight curve: the inner edge barely moved since the
+        // last crossing on this side, so this stitch stops two thirds of the way across
+        const innerMove = leftSide ? Math.hypot(L[i].x - L[prev].x, L[i].y - L[prev].y) : Math.hypot(R[i].x - R[prev].x, R[i].y - R[prev].y);
+        const outerMove = leftSide ? Math.hypot(R[i].x - R[prev].x, R[i].y - R[prev].y) : Math.hypot(L[i].x - L[prev].x, L[i].y - L[prev].y);
+        if (innerMove < outerMove * 0.35 && k % 4 === 2) {
+          const other = leftSide ? R[i] : L[i];
+          pnt = { x: other.x + (pnt.x - other.x) * 0.66, y: other.y + (pnt.y - other.y) * 0.66 };
+        }
+        fillQuad(L[prev], R[prev], R[i], L[i]);
+      }
+      // very wide spots: split the long stitch, at staggered places so no line shows
+      const last = zig[zig.length - 1];
+      if (last) {
+        const len = Math.hypot(pnt.x - last.x, pnt.y - last.y);
+        const maxL = Math.min(7, satinMax);
+        if (len > maxL) {
+          const parts = Math.ceil(len / maxL);
+          const shift = [0, 0.33, 0.66][k % 3] / parts;
+          for (let q = 1; q < parts; q++) {
+            const f = q / parts + shift * 0.5;
+            zig.push({ x: last.x + (pnt.x - last.x) * f, y: last.y + (pnt.y - last.y) * f });
+          }
+        }
+      }
+      zig.push({ x: pnt.x, y: pnt.y });
+      prev = i;
+    }
+    if (zig.length >= 4) {
+      let len = 0;
+      for (let i = 1; i < n; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      cand.push({ zig, len, closed: ch.closed, centre: o.underlay !== false && width > 1.2 && n > 8 ? resample(pts, 2, false) : null });
+    }
+    for (let i = 0; i < n; i += 30) dirs.push({ x: pts[i].x, y: pts[i].y, ang: Math.atan2(L[i].y - R[i].y, L[i].x - R[i].x) });
+  }
+  // short pieces (serifs, little arms, the foot of a stroke) are sewn first, under the main columns;
+  // every main column gets its own centre underlay, sewn just before it
+  const longest = Math.max(0, ...cand.map((c) => c.len));
+  for (const c of cand) {
+    if (!c.closed && cand.length > 1 && c.len < Math.min(width * 2.2, longest * 0.6)) spurs.push(c.zig);
+    else { runs.push(c.zig); centres.push(c.centre); }
+  }
+  if (!runs.length && spurs.length) { runs.push(...spurs.splice(0)); runs.forEach(() => centres.push(null)); }
+  if (!runs.length) return null;
+  // what the columns could not reach at all (big serif balls): filled first, under the columns
+  const gapMask = new Uint8Array(w * h);
+  let gapCount = 0;
+  for (let i = 0; i < w * h; i++) if (mask[i] && !cov[i]) { gapMask[i] = 1; gapCount++; }
+  let gaps = [];
+  if (gapCount) {
+    const gdt = distanceTransform(gapMask, w, h);
+    const r = Math.max(1.5, 0.35 / res);
+    const core = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) core[i] = gdt[i] >= r ? 1 : 0;
+    const inv = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) inv[i] = core[i] ? 0 : 1;
+    const odt = distanceTransform(inv, w, h);
+    gapCount = 0;
+    for (let i = 0; i < w * h; i++) { gapMask[i] = mask[i] && odt[i] <= r + 1.5 ? 1 : 0; gapCount += gapMask[i]; }
+  }
+  if (gapCount * res * res > 0.4) gaps = shapesFromMask(gapMask, w, h, res, ox, oy, { smooth: 1, minAreaMm2: 1.2, simplify: 0.5 });
+  return { runs, underlays, gaps, dirs, spurs, centres };
+}

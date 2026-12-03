@@ -465,7 +465,7 @@ export const FABRICS = {
 export function compileDesign(objects, settings = {}) {
   const fab = FABRICS[settings.fabric || 'cotton'] || FABRICS.cotton;
   const base = { ...DEFAULTS, fillSpacing: fab.fillSpacing, pullComp: fab.pullComp, underlay: fab.underlay };
-  if (settings.densityFactor) base.fillSpacing = base.fillSpacing / settings.densityFactor;
+  if (settings.densityFactor) { base.fillSpacing = base.fillSpacing / settings.densityFactor; base.satinSpacing = base.satinSpacing / settings.densityFactor; }
   if (settings.pullComp != null) base.pullComp = settings.pullComp;
   if (settings.underlay != null) base.underlay = settings.underlay;
   const blocks = [];
@@ -484,8 +484,8 @@ export function compileDesign(objects, settings = {}) {
   }
   for (const obj of expanded) {
     if (obj.visible === false) continue;
-    const o = { ...base, ...(obj.stitch || {}) };
-    if (obj.stitch?.density) o.fillSpacing = base.fillSpacing / obj.stitch.density;
+    const o = { ...base, ...(obj.stitch || {}), isText: obj.type === 'text' || !!(obj.stitch && obj.stitch.kind === 'column') };
+    if (obj.stitch?.density) { o.fillSpacing = base.fillSpacing / obj.stitch.density; o.satinSpacing = base.satinSpacing / obj.stitch.density; }
     let pts = [];
     if (obj.points) {
       // pre-computed stitches (photo mode, imported files)

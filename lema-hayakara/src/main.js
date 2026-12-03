@@ -421,11 +421,21 @@ async function regenerateText(obj, t) {
     // existing text keeps its current place (after any resize/rotate); new text uses t.pos
     let pos = t.pos || { x: 0, y: 0 };
     if (obj.shapes && obj.shapes.length) {
-      const cb = designBounds([{ shapes: obj.shapes }]);
+      const cb = designBounds(P.objects.includes(obj) ? groupMembers(obj) : [{ shapes: obj.shapes }]);
       pos = { x: (cb.minX + cb.maxX) / 2, y: (cb.minY + cb.maxY) / 2 };
     }
-    const shapes = r.shapes.map((s) => ({ outer: s.outer.map((p) => ({ x: p.x - cx + pos.x, y: p.y - cy + pos.y })), holes: s.holes.map((h) => h.map((p) => ({ x: p.x - cx + pos.x, y: p.y - cy + pos.y }))), width: s.width }));
-    Object.assign(obj, { type: 'text', shapes, text: { ...t, heightMm: t.heightMm }, name: 'טקסט: ' + t.value.slice(0, 14) });
+    const all = r.shapes.map((s) => ({ outer: s.outer.map((p) => ({ x: p.x - cx + pos.x, y: p.y - cy + pos.y })), holes: s.holes.map((h) => h.map((p) => ({ x: p.x - cx + pos.x, y: p.y - cy + pos.y }))), width: s.width }));
+    // letters that were given another colour keep it (same letter number in the new text)
+    const parts = [];
+    for (const pt of (t.parts || [])) {
+      const part = P.objects.find((x) => x.id === pt.id);
+      if (!part) continue;
+      if (pt.idx < all.length) { part.shapes = [all[pt.idx]]; parts.push(pt); }
+      else P.objects = P.objects.filter((x) => x !== part);
+    }
+    const taken = new Set(parts.map((pt) => pt.idx));
+    const shapes = all.filter((_, i) => !taken.has(i));
+    Object.assign(obj, { type: 'text', shapes, text: { ...t, heightMm: t.heightMm, parts }, name: 'טקסט: ' + t.value.slice(0, 14) });
     obj.stitch = { ...(obj.stitch || {}), kind: t.kind || 'auto' };
     return true;
   } catch (e) { toast('שגיאה ביצירת טקסט: ' + e.message, 4000); return false; }
@@ -499,7 +509,7 @@ function textDialog(existing) {
       <div id="tDirCustom" hidden>${stepRange('tDirA', 'זווית התפר', 0, 175, 5, customDir, '°')}</div>
       <div class="hint">"עומד" = התפרים יורדים מלמעלה למטה. "אוטומטי" = הסאטן מסתובב עם צורת האות.</div></div>
     <div class="field"><div class="label">סוג תפר</div><div class="seg" id="tk">
-      <button data-k="auto" class="${t.kind === 'auto' ? 'on' : ''}">אוטומטי</button><button data-k="satin" class="${t.kind === 'satin' ? 'on' : ''}">סאטן</button><button data-k="fill" class="${t.kind === 'fill' ? 'on' : ''}">מילוי</button><button data-k="run" class="${t.kind === 'run' ? 'on' : ''}">קו</button>
+      <button data-k="auto" class="${t.kind === 'auto' ? 'on' : ''}">אוטומטי</button><button data-k="column" class="${t.kind === 'column' ? 'on' : ''}">רציף לאורך האות</button><button data-k="fill" class="${t.kind === 'fill' ? 'on' : ''}">מילוי</button><button data-k="run" class="${t.kind === 'run' ? 'on' : ''}">קו</button>
     </div></div>
     <div class="modal-actions"><button class="btn" id="ok">${existing ? 'עדכון' : 'הוספה'} ✓</button><button class="btn ghost" id="no">ביטול</button></div>`, (el, close) => {
     const sample = () => { $('#fs', el).textContent = $('#tv', el).value.split('\n')[0] || 'לאמא היקרה'; };
@@ -797,9 +807,10 @@ function panelColors(el) {
 
 function panelStitch(el) {
   const groups = colorGroups();
-  const kinds = [['auto', 'אוטומטי'], ['fill', 'מילוי'], ['satin', 'סאטן'], ['run', 'קו (תפר ריצה)']];
+  const kinds = [['auto', 'אוטומטי'], ['column', 'סאטן רציף לאורך הצורה'], ['satin', 'סאטן'], ['fill', 'מילוי (טטאמי)'], ['run', 'קו (תפר ריצה)']];
   el.innerHTML = `
-    <div class="field"><label>צפיפות: <b id="dv">${Math.round((P.settings.densityFactor || 1) * 100)}%</b></label><input type="range" id="den" min="0.6" max="1.5" step="0.05" value="${P.settings.densityFactor || 1}" /><div class="hint">100% = רגיל. גבוה יותר = כיסוי מלא יותר אבל בד קשיח יותר.</div></div>
+    <div class="field"><div class="label">צפיפות התפרים</div><div class="seg" id="denSeg">${[[0.85, 'דליל'], [1, 'רגיל'], [1.15, 'צפוף'], [1.3, 'צפוף מאוד']].map(([v, l]) => `<button data-d="${v}" class="${Math.abs((P.settings.densityFactor || 1) - v) < 0.01 ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <label style="margin-top:8px">כיוון עדין: <b id="dv">${Math.round((P.settings.densityFactor || 1) * 100)}%</b></label><input type="range" id="den" min="0.6" max="1.5" step="0.05" value="${P.settings.densityFactor || 1}" /><div class="hint">"רגיל" מתאים לרוב הבדים. "צפוף" – כיסוי מלא יותר לחוט דק או לבד כהה. "דליל" – לבד דק וגמיש.</div></div>
     <div class="field"><label class="switch">שכבת בסיס (מייצבת את הבד מתחת לתפרים)<input type="checkbox" id="ul" ${P.settings.underlay !== false ? 'checked' : ''} /></label></div>
     <div class="field"><label>פיצוי משיכה: <b id="pcv">${(P.settings.pullComp ?? FABRICS[P.settings.fabric || 'cotton'].pullComp).toFixed(2)} מ״מ</b></label><input type="range" id="pc" min="0" max="0.6" step="0.05" value="${P.settings.pullComp ?? FABRICS[P.settings.fabric || 'cotton'].pullComp}" /><div class="hint">החוט מושך את הבד פנימה – מרחיבים מעט את הצורות כדי שלא יהיו רווחים.</div></div>
     <h3>סוג תפר לכל צבע</h3>
@@ -813,11 +824,12 @@ function panelStitch(el) {
         <div class="row" style="margin-top:6px" ${dirKey(o0.stitch?.angle) === 'custom' ? '' : 'hidden'} data-customrow="${g.color}"><span>זווית:</span><input type="number" data-angle="${g.color}" value="${ang}" min="0" max="180" step="5" aria-label="זווית תפר" style="max-width:90px" /><span>°</span></div></div>`;
     }).join('') || '<div class="empty">אין חלקים שאפשר לשנות להם תפר (קובץ מוכן או צילום בקווים).</div>'}`;
   $('#den', el).oninput = (e) => { $('#dv', el).textContent = Math.round(e.target.value * 100) + '%'; };
-  $('#den', el).onchange = (e) => { P.settings.densityFactor = +e.target.value; scheduleCompile(0); };
+  $('#den', el).onchange = (e) => { P.settings.densityFactor = +e.target.value; scheduleCompile(0); renderPanel(); };
+  $$('#denSeg button', el).forEach((b) => (b.onclick = () => { P.settings.densityFactor = +b.dataset.d; scheduleCompile(0); renderPanel(); }));
   $('#ul', el).onchange = (e) => { P.settings.underlay = e.target.checked; scheduleCompile(0); };
   $('#pc', el).oninput = (e) => { $('#pcv', el).textContent = (+e.target.value).toFixed(2) + ' מ״מ'; };
   $('#pc', el).onchange = (e) => { P.settings.pullComp = +e.target.value; scheduleCompile(0); };
-  $$('[data-kind]', el).forEach((s) => (s.onchange = () => { P.objects.forEach((o) => { if (o.color.toLowerCase() === s.dataset.kind && o.shapes) o.stitch = { ...(o.stitch || {}), kind: s.value === 'fill' ? 'fill' : s.value }; }); scheduleCompile(0); }));
+  $$('[data-kind]', el).forEach((s) => (s.onchange = () => { P.objects.forEach((o) => { if (o.color.toLowerCase() === s.dataset.kind && o.shapes) o.stitch = { ...(o.stitch || {}), kind: s.value }; }); scheduleCompile(0); }));
   $$('[data-dirsel]', el).forEach((s) => (s.onchange = () => {
     const row = el.querySelector(`[data-customrow="${s.dataset.dirsel}"]`);
     row.hidden = s.value !== 'custom';
@@ -884,17 +896,14 @@ function panelText(el) {
   const find = (id) => P.objects.find((o) => o.id === id);
   $$('[data-edit]', el).forEach((b) => (b.onclick = () => textDialog(find(b.dataset.edit))));
   const mv = (id, dx, dy) => {
-    const o = find(id);
-    o.shapes = o.shapes.map((s) => ({ outer: s.outer.map((p) => ({ x: p.x + dx, y: p.y + dy })), holes: s.holes.map((h) => h.map((p) => ({ x: p.x + dx, y: p.y + dy }))), width: s.width }));
-    const pos = o.text.pos || { x: 0, y: 0 };
-    o.text.pos = { x: pos.x + dx, y: pos.y + dy };
+    moveGroup(find(id), dx, dy);
     scheduleCompile(0);
   };
   $$('[data-mvu]', el).forEach((b) => (b.onclick = () => mv(b.dataset.mvu, 0, -2)));
   $$('[data-mvd]', el).forEach((b) => (b.onclick = () => mv(b.dataset.mvd, 0, 2)));
   $$('[data-mvl]', el).forEach((b) => (b.onclick = () => mv(b.dataset.mvl, -2, 0)));
   $$('[data-mvr]', el).forEach((b) => (b.onclick = () => mv(b.dataset.mvr, 2, 0)));
-  $$('[data-deltext]', el).forEach((b) => (b.onclick = async () => { if (!(await confirmBox('למחוק את הטקסט?', 'מחיקה'))) return; P.objects = P.objects.filter((o) => o.id !== b.dataset.deltext); renderPanel(); scheduleCompile(0); }));
+  $$('[data-deltext]', el).forEach((b) => (b.onclick = async () => { if (!(await confirmBox('למחוק את הטקסט?', 'מחיקה'))) return; const main = find(b.dataset.deltext); const gone = main ? groupMembers(main) : []; P.objects = P.objects.filter((o) => !gone.includes(o)); renderPanel(); scheduleCompile(0); }));
 }
 
 // ---------- stitched background / frame behind the design ----------
@@ -1257,7 +1266,7 @@ function showSelection() {
   const part = selected.shapeIndex >= 0 && o.shapes.length > 1;
   bar.innerHTML = `
     <div class="selrow"><b class="grow">${esc(o.name || 'חלק')}</b>
-      ${o.type === 'text' ? '<button data-sa="edit">✏️ עריכה</button>' : ''}
+      ${o.type === 'text' || o.letterOf ? '<button data-sa="edit">✏️ עריכת הטקסט</button>' : ''}
       <button data-sa="close" aria-label="סגירה">✕</button></div>
     <div class="selrow">
       ${part ? '<button data-sa="delPart">🗑️ מחק חלק</button>' : ''}
@@ -1279,7 +1288,7 @@ function showSelection() {
     if (b.dataset.sa === 'dir') { b.onchange = () => { o.stitch = { ...(o.stitch || {}), angle: dirAngle(b.value) }; scheduleCompile(0); }; return; }
     b.onclick = () => ({
       delPart: deleteSelectedPart, delObj: deleteSelectedObject, close: clearSelection,
-      edit: () => { const ob = o; clearSelection(); textDialog(ob); },
+      edit: () => { const ob = o.letterOf ? P.objects.find((x) => x.id === o.letterOf) || o : o; clearSelection(); if (ob.type === 'text') textDialog(ob); },
       center: () => centerSelected(true, true), cx: () => centerSelected(true, false), cy: () => centerSelected(false, true),
     })[b.dataset.sa]();
   });
@@ -1300,20 +1309,20 @@ let nudgeStep = 1;
 function selectionOverlay() {
   if (!selected) return null;
   const o = selected.obj;
-  const rings = o.shapes ? o.shapes.flatMap((s) => [s.outer, ...s.holes]) : objRings(o);
+  const rings = groupMembers(o).flatMap((m) => (m.shapes ? m.shapes.flatMap((s) => [s.outer, ...s.holes]) : objRings(m)));
   return { rings, offset: { x: 0, y: 0 }, fill: o.color };
 }
 function updateSelPos() {
   const el = $('#selPos');
   if (!el || !selected) return;
-  const b = designBounds([selected.obj]);
+  const b = designBounds(groupMembers(selected.obj));
   const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
   const f = (v) => (v >= 0 ? '+' : '−') + Math.abs(v / 10).toFixed(2);
   el.textContent = `מרחק מהמרכז: ${f(cx)} ס״מ לרוחב · ${f(cy)} ס״מ לגובה. גוררים באצבע או לוחצים על החצים (לחיצה ארוכה = תנועה רציפה).`;
 }
 function nudgeSelected(dx, dy) {
   if (!selected) return;
-  translateObject(selected.obj, dx, dy);
+  moveGroup(selected.obj, dx, dy);
   preview.selection = selectionOverlay();
   updateSelPos();
   preview.request();
@@ -1321,7 +1330,7 @@ function nudgeSelected(dx, dy) {
 }
 function centerSelected(horiz, vert) {
   if (!selected) return;
-  const b = designBounds([selected.obj]);
+  const b = designBounds(groupMembers(selected.obj));
   nudgeSelected(horiz ? -(b.minX + b.maxX) / 2 : 0, vert ? -(b.minY + b.maxY) / 2 : 0);
 }
 
@@ -1339,7 +1348,10 @@ function deleteSelectedPart() {
 }
 function deleteSelectedObject() {
   if (!selected) return;
-  P.objects = P.objects.filter((x) => x !== selected.obj);
+  const o = selected.obj;
+  const gone = o.type === 'text' ? groupMembers(o) : [o];
+  P.objects = P.objects.filter((x) => !gone.includes(x));
+  if (o.letterOf) { const main = P.objects.find((x) => x.id === o.letterOf); if (main && main.text) main.text.parts = (main.text.parts || []).filter((pt) => pt.id !== o.id); }
   clearSelection();
   toast('נמחק ✓ (אפשר לבטל עם ↶)');
   renderPanel();
@@ -1351,9 +1363,14 @@ function recolorSelectedPart(color) {
   const c = color.toLowerCase();
   if (o.shapes.length === 1) { o.color = c; }
   else {
+    const full = o.type === 'text' ? fullIndexOf(o, selected.shapeIndex) : -1;
     const [sh] = o.shapes.splice(selected.shapeIndex, 1);
-    const n = { ...o, id: newId(), name: (o.name || 'חלק') + ' – צבע חדש', color: c, shapes: [sh], type: o.type === 'text' ? 'region' : o.type };
+    const n = { ...o, id: newId(), name: (o.type === 'text' ? 'אות בצבע אחר – ' : (o.name || 'חלק') + ' – ') + colorName(c), color: c, shapes: [sh], type: 'region', linkTo: groupKey(o) };
     delete n.text;
+    if (o.type === 'text') {
+      o.text.parts = (o.text.parts || []).concat([{ idx: full, id: n.id }]);
+      n.letterOf = o.id;
+    }
     const idx = P.objects.indexOf(o);
     P.objects.splice(idx + 1, 0, n);
     selected = { obj: n, shapeIndex: 0 };
@@ -1363,8 +1380,20 @@ function recolorSelectedPart(color) {
   scheduleCompile(0);
 }
 
+// A text and the letters that were given another colour (or parts painted by marking) stay one group:
+// they move, centre, delete and re-typeset together.
+function groupKey(o) { return o.linkTo || o.id; }
+function groupMembers(o) { const k = groupKey(o); return P.objects.filter((x) => groupKey(x) === k); }
+function moveGroup(o, dx, dy) { for (const m of groupMembers(o)) translateObject(m, dx, dy); }
+// full index (as typeset) of the k-th shape still inside a text object
+function fullIndexOf(o, k) {
+  const out = new Set(((o.text && o.text.parts) || []).map((pt) => pt.idx));
+  let seen = -1;
+  for (let i = 0; ; i++) { if (out.has(i)) continue; seen++; if (seen === k) return i; if (i > 10000) return k; }
+}
+
 function translateObject(o, dx, dy) {
-  if (o.shapes) o.shapes = o.shapes.map((s) => ({ outer: s.outer.map((p) => ({ x: p.x + dx, y: p.y + dy })), holes: s.holes.map((h) => h.map((p) => ({ x: p.x + dx, y: p.y + dy }))), width: s.width }));
+  if (o.shapes) o.shapes = o.shapes.map((s) => ({ ...s, outer: s.outer.map((p) => ({ x: p.x + dx, y: p.y + dy })), holes: s.holes.map((h) => h.map((p) => ({ x: p.x + dx, y: p.y + dy }))) }));
   if (o.points) o.points = o.points.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }));
   if (o.text && o.text.pos) o.text.pos = { x: o.text.pos.x + dx, y: o.text.pos.y + dy };
 }
@@ -1388,8 +1417,8 @@ preview.onDrag = (dx, dy) => { if (preview.selection) preview.selection.offset =
 preview.onDragEnd = (dx, dy) => {
   if (!selected) return;
   if (Math.hypot(dx, dy) > 0.05) {
-    // whole object moves (all letters of a text, all parts of a colour)
-    translateObject(selected.obj, dx, dy);
+    // the whole word moves – including letters that were given another colour
+    moveGroup(selected.obj, dx, dy);
     scheduleCompile(0);
   }
   showSelection();
@@ -1573,7 +1602,7 @@ function namesDialog() {
           const dx = (cb.minX + cb.maxX) / 2 - (nb.minX + nb.maxX) / 2, dy = (cb.minY + cb.maxY) / 2 - (nb.minY + nb.maxY) / 2;
           const replaced = { ...target, shapes: r.shapes };
           translateObject(replaced, dx, dy);
-          let objs = P.objects.map((o) => (o === target ? replaced : o));
+          let objs = P.objects.filter((o) => o.letterOf !== target.id).map((o) => (o === target ? replaced : o));
           if (P.background && P.background.shape !== 'none') {
             const bg = await call('background', { objects: objs.filter((o) => !o.isBackground), spec: P.background });
             objs = [...bg, ...objs.filter((o) => !o.isBackground)];
