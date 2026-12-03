@@ -11,6 +11,7 @@ import { saveProject, getProject, listProjects, deleteProject } from './app/stor
 import { transformObjects, mergeSimilarColors, designBounds, FABRICS, toPattern, newId } from './engine/design.js';
 import { FORMATS } from './engine/formats.js';
 import { FONTS, FONT_CATS } from './engine/text.js';
+import { listUserFonts, addUserFont } from './app/userfonts.js';
 import { pointInShape } from './engine/geom.js';
 import { LIBRARY, librarySvgPath } from './engine/library.js';
 
@@ -359,6 +360,56 @@ function startText() {
   textDialog();
 }
 
+// ---------------- fonts the user added (e.g. Guttman Vilna) ----------------
+const userFontFaces = new Map();
+async function registerUserFont(rec) {
+  if (!FONTS.some((f) => f.id === rec.id)) FONTS.push({ id: rec.id, label: rec.label, file: rec.file, cat: 'mine', user: true, hebrew: rec.hebrew });
+  userFontFaces.set(rec.file, rec.bytes);
+  await call('addFont', { id: rec.id, label: rec.label, file: rec.file, bytes: rec.bytes.slice(0) });
+}
+const userFontsReady = listUserFonts().then(async (list) => { for (const r of list) await registerUserFont(r); }).catch(() => {});
+
+async function addFontDialog(onAdded) {
+  const sys = platform === 'windows' && window.lemaNative && window.lemaNative.systemFonts;
+  modal(`<h2>הוספת גופן</h2>
+    <div class="hint">אפשר להוסיף כל גופן שיש לכם – למשל <b>גוטמן וילנא</b>. הגופן נשמר באפליקציה ומשמש רק אתכם.</div>
+    ${sys ? `<div class="field" style="margin-top:10px"><label>גופנים שמותקנים במחשב</label>
+      <input type="search" id="sfQ" placeholder="חיפוש… למשל Guttman או וילנא" />
+      <label class="switch" style="margin-top:6px">רק גופנים עם עברית<input type="checkbox" id="sfHe" checked /></label>
+      <div class="sys-fonts" id="sfList"><div class="hint">מחפש גופנים במחשב…</div></div></div>` : ''}
+    <div class="field" style="margin-top:10px"><label>${sys ? 'או ' : ''}קובץ גופן (TTF / OTF)</label>
+      <button class="btn secondary wide" id="afFile">📂 בחירת קובץ גופן</button>
+      <div class="hint">${platform === 'android' ? 'מעתיקים את קובץ הגופן לטלפון (למשל בוואטסאפ או מהמחשב) ובוחרים אותו כאן.' : 'בווינדוס הגופנים נמצאים בתיקייה C:\\Windows\\Fonts.'}</div></div>
+    <div class="modal-actions"><button class="btn ghost" id="afNo">סגירה</button></div>`, (el, close) => {
+    const done = async (rec) => { await registerUserFont(rec); toast('הגופן "' + rec.label + '" נוסף ✓'); close(); onAdded && onAdded(rec); };
+    $('#afNo', el).onclick = close;
+    $('#afFile', el).onclick = async () => {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = platform === 'android' ? '*/*' : '.ttf,.otf,.ttc,font/ttf,font/otf';
+      const f = await pickFile(inp);
+      if (!f) return;
+      try { await done(await addUserFont(await f.arrayBuffer(), f.name.replace(/\.[^.]+$/, ''))); }
+      catch (e) { toast(e.message, 4000); }
+    };
+    if (sys) {
+      let all = [];
+      const draw = () => {
+        const q = ($('#sfQ', el).value || '').trim().toLowerCase(), he = $('#sfHe', el).checked;
+        const list = all.filter((f) => (!he || f.hebrew) && (!q || (f.family + ' ' + f.full + ' ' + (f.hebrewName || '')).toLowerCase().includes(q))).slice(0, 150);
+        $('#sfList', el).innerHTML = list.length ? list.map((f, i) => `<button class="sys-font" data-sf="${all.indexOf(f)}"><b>${esc(f.hebrewName || f.family)}</b> <small>${esc(f.style)}</small></button>`).join('') : '<div class="hint">לא נמצא. אם הגופן לא מותקן במחשב – בחרו קובץ גופן למטה.</div>';
+        $$('[data-sf]', el).forEach((b) => (b.onclick = async () => {
+          const f = all[+b.dataset.sf];
+          try { const bytes = await window.lemaNative.readFont(f.path); await done(await addUserFont(bytes, f.family)); }
+          catch (e) { toast('לא הצלחנו לקרוא את הגופן: ' + e.message, 4000); }
+        }));
+      };
+      window.lemaNative.systemFonts().then((list) => { all = list || []; draw(); }).catch(() => { $('#sfList', el).innerHTML = '<div class="hint">לא הצלחנו לקרוא את הגופנים של המחשב.</div>'; });
+      $('#sfQ', el).oninput = draw;
+      $('#sfHe', el).onchange = draw;
+    }
+  });
+}
+
 // ---------------- text ----------------
 function textOpts(t) {
   return {
@@ -447,7 +498,8 @@ function loadFontFace(f) {
   if (!f) return Promise.resolve('Rubik, sans-serif');
   if (!fontFaces.has(f.file)) {
     const fam = 'ff-' + f.file.replace(/[^A-Za-z0-9]/g, '');
-    fontFaces.set(f.file, new FontFace(fam, `url(./fonts/${f.file})`).load().then((ff) => { document.fonts.add(ff); return `'${fam}', Rubik, sans-serif`; }).catch(() => 'Rubik, sans-serif'));
+    const src = userFontFaces.has(f.file) ? userFontFaces.get(f.file) : `url(./fonts/${f.file})`;
+    fontFaces.set(f.file, new FontFace(fam, src).load().then((ff) => { document.fonts.add(ff); return `'${fam}', Rubik, sans-serif`; }).catch(() => 'Rubik, sans-serif'));
   }
   return fontFaces.get(f.file);
 }
@@ -473,8 +525,8 @@ function drawTextPreview(cv, rings, color) {
   ctx.fill('nonzero');
 }
 
-function textDialog(existing) {
-  const t = existing ? { ...existing.text } : { value: '', font: 'rubik', heightMm: 20, bold: false, arc: 0, kind: 'auto', color: '#1b1b1b', pos: null };
+function textDialog(existing, draft) {
+  const t = draft ? { ...draft } : existing ? { ...existing.text } : { value: '', font: 'rubik', heightMm: 20, bold: false, arc: 0, kind: 'auto', color: '#1b1b1b', pos: null };
   if (!t.shape) t.shape = t.arc ? 'arc' : 'straight';
   let dir = existing ? dirKey(existing.stitch?.angle) : 'auto';
   let customDir = existing && existing.stitch?.angle != null ? Math.round((existing.stitch.angle * 180) / Math.PI) : 0;
@@ -487,7 +539,8 @@ function textDialog(existing) {
       <div class="seg" id="fLang" style="margin-bottom:8px"><button data-l="he">עברית</button><button data-l="en">English</button><button data-l="other">שפות נוספות</button></div>
       <div class="chips" id="fCats"></div>
       <div class="font-grid" id="fGrid"></div>
-      <div class="font-sample" id="fs"></div></div>
+      <div class="font-sample" id="fs"></div>
+      <button class="btn secondary wide" id="addFontBtn" style="margin-top:8px">➕ הוספת גופן משלכם (למשל גוטמן וילנא)</button></div>
     <div class="field"><label>עובי האותיות</label><div class="seg" id="tw">
       <button data-w="400">רגיל</button><button data-w="600">בינוני</button><button data-w="700">עבה</button><button data-w="900">עבה מאוד</button></div>
       <div class="hint" id="twHint"></div></div>
@@ -534,7 +587,7 @@ function textDialog(existing) {
     let cat = null;
     const drawGrid = () => {
       $$('#fLang button', el).forEach((b) => b.classList.toggle('on', b.dataset.l === lang));
-      const cats = FONT_CATS.filter((c) => c.lang === lang);
+      const cats = FONT_CATS.filter((c) => c.lang === lang || (c.id === 'mine' && FONTS.some((f) => f.cat === 'mine')));
       $('#fCats', el).innerHTML = `<button data-c="" class="${!cat ? 'on' : ''}">הכול</button>` + cats.map((c) => `<button data-c="${c.id}" class="${cat === c.id ? 'on' : ''}">${esc(c.label)}</button>`).join('');
       $$('#fCats button', el).forEach((b) => (b.onclick = () => { cat = b.dataset.c || null; drawGrid(); }));
       const list = FONTS.filter((f) => cats.some((c) => c.id === f.cat) && (!cat || f.cat === cat));
@@ -554,6 +607,11 @@ function textDialog(existing) {
       $$('#fGrid .fc-sample', el).forEach((x) => io.observe(x));
     };
     $$('#fLang button', el).forEach((b) => (b.onclick = () => { lang = b.dataset.l; cat = null; drawGrid(); }));
+    $('#addFontBtn', el).onclick = () => {
+      // keep what was typed; reopen this dialog with the new font chosen
+      const keep = { ...t, value: $('#tv', el).value, heightMm: Math.max(1, (+$('#th', el).value || 2) * 10) };
+      addFontDialog((rec) => { keep.font = rec.id; textDialog(existing, keep); });
+    };
     drawGrid();
     selectFont($('#tf', el).value);
     sample();

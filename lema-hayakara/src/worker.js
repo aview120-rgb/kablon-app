@@ -1,7 +1,7 @@
 // Background worker: all heavy embroidery work runs here so the screen never freezes.
 import { digitizeImage, compileDesign, centerObjects, mergeSimilarColors } from './engine/design.js';
 import { photoLines } from './engine/photo.js';
-import { setFontLoader, textToShapes, layoutText } from './engine/text.js';
+import { setFontLoader, textToShapes, layoutText, FONTS } from './engine/text.js';
 import { removeBackground } from './engine/ai.js';
 import { readDST, readEXP, readPES, readJEF } from './engine/formats.js';
 import { patternToObjects } from './engine/design.js';
@@ -20,7 +20,10 @@ const ROOT = (() => {
   return BASE;
 })();
 
+// fonts the user added herself arrive as bytes
+const userFontBytes = new Map();
 setFontLoader(async (file) => {
+  if (userFontBytes.has(file)) return userFontBytes.get(file);
   const r = await fetch(ROOT + 'fonts/' + file);
   if (!r.ok) throw new Error('font ' + file);
   return new Uint8Array(await r.arrayBuffer());
@@ -48,6 +51,11 @@ const handlers = {
   async photo({ img, opts }) {
     const d = photoLines(img, opts);
     return { result: { ...d, objects: centerObjects(d.objects) } };
+  },
+  async addFont({ id, label, file, bytes }) {
+    userFontBytes.set(file, new Uint8Array(bytes));
+    if (!FONTS.some((f) => f.id === id)) FONTS.push({ id, label, file, cat: 'mine', user: true });
+    return { result: true };
   },
   async layout({ text, opts }) {
     return { result: await layoutText(text, opts) };

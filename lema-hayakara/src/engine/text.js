@@ -10,6 +10,7 @@ const bidi = bidiFactory();
 // User-selectable fonts. `file` lives in /fonts. `cat` groups them in the picker,
 // `weight` is the default thickness for variable fonts.
 export const FONT_CATS = [
+  { id: 'mine', lang: 'all', label: '⭐ הגופנים שלי' },
   { id: 'he-clean', lang: 'he', label: 'רגיל ונקי' },
   { id: 'he-round', lang: 'he', label: 'עגול ורך' },
   { id: 'he-hand', lang: 'he', label: 'כתב יד' },

@@ -88,6 +88,49 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('lema:version', () => app.getVersion());
 
+  // ---- fonts installed on this computer (Windows fonts, the user's fonts, Office cloud fonts such as
+  // Guttman Vilna). Only these folders are read, and only font files.
+  const { fontInfo } = require('./fontinfo.cjs');
+  const fontDirs = () => {
+    const dirs = [];
+    if (process.env.WINDIR) dirs.push(path.join(process.env.WINDIR, 'Fonts'));
+    if (process.env.LOCALAPPDATA) {
+      dirs.push(path.join(process.env.LOCALAPPDATA, 'Microsoft', 'Windows', 'Fonts'));
+      dirs.push(path.join(process.env.LOCALAPPDATA, 'Microsoft', 'FontCache', '4', 'CloudFonts'));
+    }
+    if (process.platform !== 'win32') dirs.push('/usr/share/fonts', path.join(app.getPath('home'), '.fonts'));
+    return dirs.filter((d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } });
+  };
+  const isFontFile = (f) => /\.(ttf|otf|ttc)$/i.test(f);
+  let fontCache = null;
+  const scanFonts = () => {
+    const out = [];
+    const walk = (dir, depth) => {
+      let names = [];
+      try { names = fs.readdirSync(dir); } catch { return; }
+      for (const n of names) {
+        const full = path.join(dir, n);
+        let st; try { st = fs.statSync(full); } catch { continue; }
+        if (st.isDirectory()) { if (depth < 3) walk(full, depth + 1); continue; }
+        if (!isFontFile(n) || st.size > 40e6) continue;
+        try {
+          const info = fontInfo(new Uint8Array(fs.readFileSync(full)));
+          if (info) out.push({ path: full, ...info });
+        } catch { /* not a font we can read */ }
+      }
+    };
+    for (const d of fontDirs()) walk(d, 0);
+    out.sort((a, b) => (b.hebrew - a.hebrew) || a.family.localeCompare(b.family));
+    return out;
+  };
+  ipcMain.handle('lema:systemFonts', async () => { if (!fontCache) fontCache = scanFonts(); return fontCache; });
+  ipcMain.handle('lema:readFont', async (_e, file) => {
+    const real = path.resolve(String(file));
+    const okDir = fontDirs().some((d) => real.toLowerCase().startsWith(path.resolve(d).toLowerCase() + path.sep));
+    if (!okDir || !isFontFile(real)) throw new Error('not a font file');
+    return new Uint8Array(fs.readFileSync(real));
+  });
+
   createWindow();
   setupUpdater();
 });
