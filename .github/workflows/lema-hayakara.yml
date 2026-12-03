@@ -103,6 +103,19 @@ jobs:
             keytool -genkeypair -keystore keystore/lema-release.jks -alias lema -keyalg RSA -keysize 2048 -validity 36500 -storepass "$PW" -keypass "$PW" -dname "CN=LeImaHayakara, O=LeImaHayakara, C=IL"
           fi
           printf "storeFile=../keystore/lema-release.jks\nstorePassword=%s\nkeyAlias=lema\nkeyPassword=%s\n" "$PW" "$PW" > keystore/signing.properties
+      - name: Use Google's copy of Maven Central (Maven Central rate-limits CI servers)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          settingsEvaluated { settings ->
+            settings.pluginManagement.repositories { maven { url mirror } }
+          }
+          allprojects {
+            buildscript { repositories { maven { url mirror } } }
+            repositories { maven { url mirror } }
+          }
+          GRADLE
       - name: Build signed APK
         working-directory: lema-hayakara/android
         run: |
