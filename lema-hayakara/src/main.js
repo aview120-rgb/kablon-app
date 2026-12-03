@@ -370,6 +370,15 @@ function scanDialog() {
             <li>אפשר גם לבדוק שהמדפסת מופיעה ב-Windows: <button class="btn secondary" id="scSet" style="margin-top:6px">⚙️ מדפסות וסורקים</button></li>
             <li>אחרי ההתקנה: <button class="btn" id="scAgain" style="margin-top:6px">🔄 לבדוק שוב</button></li>
           </ol>
+          <details class="more"><summary>אין אינטרנט במחשב?</summary>
+            <ol class="steps">
+              <li>מחברים את <b>הטלפון</b> למחשב בכבל הטעינה שלו.</li>
+              <li>בטלפון: <b>הגדרות ← חיבורים ← נקודה חמה ושיתוף אינטרנט ← שיתוף אינטרנט ב-USB</b> (מדליקים).</li>
+              <li>עכשיו יש למחשב אינטרנט דרך הטלפון. מחברים את המדפסת בכבל – לרוב Windows מתקין את מה שצריך לבד תוך דקה-שתיים. אם לא – לוחצים "אתר ההורדות של HP" למעלה.</li>
+              <li>אחרי ההתקנה מנתקים את הטלפון – הסריקה עובדת מכאן והלאה בלי אינטרנט.</li>
+            </ol>
+            <div class="hint">אפשרות אחרת: מורידים את התוכנה של HP בטלפון ומעתיקים אותה למחשב בכבל. או פשוט מצלמים את הדף בטלפון – אפליקציית הטלפון ממירה אותו לרקמה.</div>
+          </details>
           ${r.error ? `<div class="hint">פרטים טכניים: ${esc(String(r.error).slice(0, 160))}</div>` : ''}`;
         $('#scHp', el).onclick = () => scanApi.open('hpDrivers');
         $('#scSet', el).onclick = () => scanApi.open('printers');
