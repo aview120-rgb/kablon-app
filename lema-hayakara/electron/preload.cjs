@@ -7,5 +7,8 @@ contextBridge.exposeInMainWorld('lemaNative', {
   version: () => ipcRenderer.invoke('lema:version'),
   systemFonts: () => ipcRenderer.invoke('lema:systemFonts'),
   readFont: (file) => ipcRenderer.invoke('lema:readFont', file),
+  scanners: () => ipcRenderer.invoke('lema:scanners'),
+  scan: (opts) => ipcRenderer.invoke('lema:scan', opts),
+  open: (what) => ipcRenderer.invoke('lema:open', what),
   onUpdateEvent: (cb) => ipcRenderer.on('lema:update', (_e, ev) => cb(ev)),
 });

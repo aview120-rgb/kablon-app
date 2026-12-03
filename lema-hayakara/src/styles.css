@@ -207,3 +207,5 @@ details.more summary { cursor: pointer; font-weight: 600; color: var(--brand); p
 .sys-fonts { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; margin-top: 6px; background: #fff; }
 .sys-font { display: block; width: 100%; text-align: start; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 10px 12px; font-size: 0.95rem; }
 .sys-font small { color: var(--muted); }
+ol.steps { padding-inline-start: 22px; margin: 8px 0; line-height: 1.55; }
+ol.steps li { margin-bottom: 10px; }

@@ -88,6 +88,21 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('lema:version', () => app.getVersion());
 
+  // ---- scanning from a printer/scanner on a USB cable (Windows WIA)
+  const scanner = require('./scan.cjs');
+  ipcMain.handle('lema:scanners', () => scanner.listScanners());
+  ipcMain.handle('lema:scan', (_e, opts) => scanner.scan(opts || {}));
+  // only these pages may be opened from the app
+  ipcMain.handle('lema:open', (_e, what) => {
+    const allowed = {
+      hpDrivers: 'https://support.hp.com/il-he/drivers',
+      hpSmart: 'ms-windows-store://pdp/?productid=9WZDNCRFHWLH',
+      printers: 'ms-settings:printers',
+    };
+    if (allowed[what]) shell.openExternal(allowed[what]);
+    return !!allowed[what];
+  });
+
   // ---- fonts installed on this computer (Windows fonts, the user's fonts, Office cloud fonts such as
   // Guttman Vilna). Only these folders are read, and only font files.
   const { fontInfo } = require('./fontinfo.cjs');

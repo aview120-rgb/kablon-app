@@ -341,6 +341,73 @@ async function openEmbroidery(imp) {
   finally { busy(false); }
 }
 
+// ---------------- scanning from the printer (Windows) ----------------
+// Works with any scanner Windows knows (WIA), e.g. HP DeskJet Ink Advantage 2645 on a USB cable.
+const scanApi = platform === 'windows' && window.lemaNative && window.lemaNative.scan ? window.lemaNative : null;
+if (scanApi) $('[data-start=scan]').hidden = false;
+let scanOpts = { dpi: 300, color: true, id: '' };
+function scanDialog() {
+  modal(`<h2>📠 סריקה מהמדפסת</h2>
+    <div id="scState" class="hint">מחפש את הסורק במחשב…</div>
+    <div id="scBody"></div>
+    <div class="modal-actions"><button class="btn" id="scGo" hidden>📠 סרוק עכשיו</button><button class="btn ghost" id="scNo">סגירה</button></div>`, (el, close) => {
+    $('#scNo', el).onclick = close;
+    const look = async () => {
+      $('#scState', el).textContent = 'מחפש את הסורק במחשב…';
+      $('#scBody', el).innerHTML = '';
+      $('#scGo', el).hidden = true;
+      let r;
+      try { r = await scanApi.scanners(); } catch (e) { r = { error: e.message, scanners: [] }; }
+      const list = r.scanners || [];
+      if (!list.length) {
+        $('#scState', el).innerHTML = '<b>המחשב עוד לא מכיר את הסורק של המדפסת.</b>';
+        $('#scBody', el).innerHTML = `
+          <ol class="steps">
+            <li>מוודאים שהמדפסת <b>דלוקה</b> ושכבל ה-USB מחובר למחשב.</li>
+            <li>מתקינים פעם אחת את התוכנה של HP למדפסת (בלי זה Windows לא יודע לסרוק ממנה):<br/>
+              <button class="btn secondary" id="scHp" style="margin-top:6px">⬇️ אתר ההורדות של HP</button>
+              <div class="hint">באתר כותבים <b>2645</b>, בוחרים Windows 10 ומורידים את "Full Feature Software" (התוכנה המלאה). בזמן ההתקנה מחברים את הכבל כשהתוכנה מבקשת.</div></li>
+            <li>אפשר גם לבדוק שהמדפסת מופיעה ב-Windows: <button class="btn secondary" id="scSet" style="margin-top:6px">⚙️ מדפסות וסורקים</button></li>
+            <li>אחרי ההתקנה: <button class="btn" id="scAgain" style="margin-top:6px">🔄 לבדוק שוב</button></li>
+          </ol>
+          ${r.error ? `<div class="hint">פרטים טכניים: ${esc(String(r.error).slice(0, 160))}</div>` : ''}`;
+        $('#scHp', el).onclick = () => scanApi.open('hpDrivers');
+        $('#scSet', el).onclick = () => scanApi.open('printers');
+        $('#scAgain', el).onclick = look;
+        return;
+      }
+      if (!list.some((d) => d.id === scanOpts.id)) scanOpts.id = list[0].id;
+      $('#scState', el).innerHTML = `נמצא סורק ✓`;
+      $('#scBody', el).innerHTML = `
+        ${list.length > 1 ? `<div class="field"><label>הסורק</label><select id="scDev">${list.map((d) => `<option value="${esc(d.id)}" ${d.id === scanOpts.id ? 'selected' : ''}>${esc(d.name || 'סורק')}</option>`).join('')}</select></div>` : `<div class="field"><b>${esc(list[0].name || 'סורק')}</b></div>`}
+        <div class="field"><div class="label">איכות</div><div class="seg" id="scDpi">${[[150, 'רגילה'], [300, 'מומלצת'], [600, 'פרטים קטנים']].map(([v, l]) => `<button data-v="${v}" class="${scanOpts.dpi === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+        <div class="field"><div class="label">צבע</div><div class="seg" id="scCol"><button data-v="1" class="${scanOpts.color ? 'on' : ''}">צבעוני</button><button data-v="0" class="${!scanOpts.color ? 'on' : ''}">שחור-לבן</button></div></div>
+        <div class="hint">מניחים את הדף על הזכוכית <b>עם הפנים למטה</b>, צמוד לפינה המסומנת, סוגרים את המכסה ולוחצים "סרוק".</div>`;
+      const dev = $('#scDev', el);
+      if (dev) dev.onchange = () => { scanOpts.id = dev.value; };
+      $$('#scDpi button', el).forEach((b) => (b.onclick = () => { scanOpts.dpi = +b.dataset.v; $$('#scDpi button', el).forEach((x) => x.classList.toggle('on', x === b)); }));
+      $$('#scCol button', el).forEach((b) => (b.onclick = () => { scanOpts.color = b.dataset.v === '1'; $$('#scCol button', el).forEach((x) => x.classList.toggle('on', x === b)); }));
+      $('#scGo', el).hidden = false;
+    };
+    $('#scGo', el).onclick = async () => {
+      busy(true, 'סורק… (המדפסת עובדת, זה לוקח עד דקה)');
+      let r;
+      try { r = await scanApi.scan({ ...scanOpts }); } catch (e) { r = { error: e.message }; }
+      finally { busy(false); }
+      if (!r || r.error) { toast('הסריקה לא הצליחה: ' + (r && r.error === 'NOSCANNER' ? 'הסורק לא נמצא – בדקו שהמדפסת דלוקה והכבל מחובר' : (r && r.error) || ''), 5000); return; }
+      close();
+      try {
+        const ext = r.ext || 'png';
+        const file = new File([r.bytes], 'סריקה.' + ext, { type: ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'bmp' ? 'image/bmp' : 'image/png' });
+        const imp = await importFile(file);
+        show('editor');
+        imageSetupDialog(imp, false);
+      } catch (e) { toast('לא הצלחנו לפתוח את הסריקה: ' + e.message, 5000); }
+    };
+    look();
+  });
+}
+
 async function startOpen() {
   const f = await pickFile($('#fileEmb'));
   if (!f) return;
@@ -1163,6 +1230,7 @@ $$('[data-start]').forEach((b) => (b.onclick = () => {
   else if (k === 'photo') startImage(true);
   else if (k === 'text') startText();
   else if (k === 'open') startOpen();
+  else if (k === 'scan') scanDialog();
 }));
 $('#btnBack').onclick = async () => { if (selectMode) setSelectMode(false); stop(); $('#simBar').hidden = true; preview.limit = Infinity; clearTimeout(saveTimer); if (P && compiled) { P.thumb = thumbnail(compiled, 220, '#f7f5f0').toDataURL('image/png'); P.updated = Date.now(); try { await saveProject(JSON.parse(JSON.stringify(P))); } catch { /* ignore */ } } show('home'); renderRecent(); };
 $('#btnExport').onclick = exportDialog;
