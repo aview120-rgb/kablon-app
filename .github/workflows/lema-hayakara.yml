@@ -68,6 +68,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
+          cache-dependency-path: |
+            lema-hayakara/android/**/*.gradle*
+            lema-hayakara/android/**/gradle-wrapper.properties
       - uses: actions/cache@v4
         with:
           path: lema-hayakara/public/fonts
@@ -103,7 +107,12 @@ jobs:
         working-directory: lema-hayakara/android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease -PappVersionCode=${{ github.run_number }} -PappVersionName=1.0.${{ github.run_number }}
+          # the Maven servers sometimes answer "too many requests" – wait and try again
+          for i in 1 2 3 4; do
+            ./gradlew --no-daemon assembleRelease -PappVersionCode=${{ github.run_number }} -PappVersionName=1.0.${{ github.run_number }} && exit 0
+            echo "build attempt $i failed, retrying in $((i * 45)) s"; sleep $((i * 45))
+          done
+          exit 1
       - name: Rename APK
         run: |
           mkdir -p out
