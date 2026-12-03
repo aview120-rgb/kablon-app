@@ -58,6 +58,8 @@ export const FONTS = [
   { id: 'rubikmono', label: 'רוביק מונו – רחב', file: 'RubikMonoOne-Regular.ttf', cat: 'he-bold' },
   { id: 'heeboblack', label: 'היבו שחור', file: 'Heebo-VF.ttf', cat: 'he-bold', bold: true, weight: 900 },
   // Culmus project (GPL with font exception)
+  // Romm Vilna (Ross Ilan Elovitz, OFL) – the classic Vilna Talmud letters, like "Guttman Vilna"
+  { id: 'vilna', label: 'וילנא (כמו גוטמן וילנא)', file: 'RommVilna-Regular.ttf', cat: 'he-classic', bold: true, files: { 400: 'RommVilna-Regular.ttf', 700: 'RommVilna-Heading.otf', 900: 'RommVilna-Title.otf' } },
   { id: 'stamashk', label: 'סת״ם אשכנזי – כתב סופר', file: 'StamAshkenazCLM.ttf', cat: 'he-classic' },
   { id: 'stamsfrd', label: 'סת״ם ספרדי (וועליש)', file: 'StamSefaradCLM.ttf', cat: 'he-classic' },
   { id: 'keter', label: 'כתר', file: 'KeterYG-Medium.ttf', cat: 'he-classic', bold: true, files: { 400: 'KeterYG-Medium.ttf', 700: 'KeterYG-Bold.ttf' } },
