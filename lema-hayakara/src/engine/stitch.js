@@ -283,7 +283,10 @@ export function stitchShape(shape, opt, start) {
     return line;
   }
   // strokes up to ~1 cm wide are sewn as a continuous column (long stitches are split, staggered)
-  const isSatin = kind === 'satin' || kind === 'column' || (kind === 'auto' && width <= (o.isText && !o.classicSatin ? o.satinMax * 1.35 : o.satinMax * 0.8));
+  // satin (straight or continuous) only where it can really be sewn as satin; wider areas get a fill
+  // even when satin was chosen – a 3 cm "satin" would be loose, slow to compute and unsewable
+  const tooWide = width > o.satinMax * 1.6;
+  const isSatin = ((kind === 'satin' || kind === 'column') && !tooWide) || (kind === 'auto' && width <= (o.isText && !o.classicSatin ? o.satinMax * 1.35 : o.satinMax * 0.8));
   let angle = o.angle;
   if (angle === undefined || angle === null) {
     angle = isSatin ? bestSatinAngle(shape, o) : Math.PI / 4;

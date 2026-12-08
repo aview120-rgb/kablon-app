@@ -153,7 +153,21 @@ async function refreshDerivedNow() {
   }
 }
 
-async function runCompile() {
+// Changes that come while a calculation runs are not queued one by one: only the newest state is
+// calculated once the running one ends (several quick changes = one extra calculation, not many).
+let compileLoop = null, compileDirty = false;
+function runCompile() {
+  compileDirty = true;
+  if (!compileLoop) {
+    compileLoop = (async () => {
+      try { while (compileDirty) { compileDirty = false; await runCompileNow(); } }
+      finally { compileLoop = null; }
+    })();
+  }
+  return compileLoop;
+}
+
+async function runCompileNow() {
   const seq = ++compileSeq;
   await refreshDerived();
   if (seq !== compileSeq) return;
