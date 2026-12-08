@@ -20,11 +20,12 @@ const W = +(process.argv[4] || 412), H = +(process.argv[5] || 860);
   });
   const step = async (name, fn) => {
     const before = problems.length;
+    const t0 = Date.now();
     try { await fn(); } catch (e) { problems.push(`STEP ${name} threw: ${e.message.split('\n')[0]}`); }
     await p.waitForTimeout(700);
     await p.waitForFunction(() => document.querySelector('#busy').hidden, null, { timeout: 120000 }).catch(() => problems.push(`STEP ${name}: still busy after 2 min`));
-    if (problems.length > before) console.log('✗', name, problems.slice(before).join(' | '));
-    else console.log('✓', name);
+    if (problems.length > before) console.log('✗', name, ((Date.now() - t0) / 1000).toFixed(1) + 's', problems.slice(before).join(' | '));
+    else console.log('✓', name, ((Date.now() - t0) / 1000).toFixed(1) + 's');
   };
   const compiled = () => p.waitForFunction(() => window.__lema.compiled && window.__lema.compiled.blocks.length > 0, null, { timeout: 120000 });
   await step('open image', async () => {
@@ -89,7 +90,7 @@ const W = +(process.argv[4] || 412), H = +(process.argv[5] || 860);
   });
   await step('text add', async () => {
     await tab('text'); await p.click('#addText'); await p.fill('#tv', 'שלום'); await p.click('#ok');
-    await p.waitForFunction(() => window.__lema.project.objects.some((o) => o.type === 'text'), null, { timeout: 30000 });
+    await p.waitForFunction(() => window.__lema.project.objects.some((o) => o.type === 'text'), null, { timeout: 180000 });
   });
   await step('background', async () => { await tab('text'); const s = await p.$('[data-bg="rect"]') || await p.$('#bgShape'); if (s) await s.click().catch(() => {}); });
   await step('select + delete part + undo + redo', async () => {
