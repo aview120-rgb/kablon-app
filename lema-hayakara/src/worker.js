@@ -9,6 +9,7 @@ import { patternToObjects } from './engine/design.js';
 import { makeBackground } from './engine/background.js';
 import { libraryShapes, outlineBand } from './engine/library.js';
 import { paintSplit } from './engine/paint.js';
+import { splitDesign, suggestCuts } from './engine/split.js';
 
 const BASE = new URL('./', self.location.href.replace(/assets\/[^/]*$/, '')).href;
 const ROOT = (() => {
@@ -68,6 +69,19 @@ const handlers = {
   async text({ text, opts }) {
     const r = await textToShapes(text, opts);
     return { result: r };
+  },
+  async splitSuggest({ objects, hoop, overlap }) {
+    return { result: suggestCuts(objects, hoop, overlap) };
+  },
+  async split({ objects, settings, hoop, xs, ys, overlap }) {
+    const r = splitDesign(objects, settings, { hoop, xs, ys, overlap });
+    const transfer = [];
+    const parts = r.parts.map((p) => {
+      const packed = packCompiled({ blocks: p.blocks });
+      transfer.push(...packed.transfer);
+      return { ...p, blocks: packed.result.blocks.map((b, i) => ({ ...b, marks: !!p.blocks[i].marks, name: p.blocks[i].name })) };
+    });
+    return { result: { ...r, parts }, transfer };
   },
   async compile({ objects, settings }) {
     return packCompiled(compileDesign(objects, settings));
