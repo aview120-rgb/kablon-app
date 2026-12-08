@@ -5,6 +5,7 @@ import { analyze, compiledBounds, compiledStats, NEEDLES } from './app/warnings.
 import { HOOPS, hoopById, HOOP_MARGIN } from './app/hoops.js';
 import { colorName } from './app/colornames.js';
 import { renderWorksheet } from './app/worksheet.js';
+import { openSplitDialog } from './app/splitdialog.js';
 import { importFile, dataUrlToImage } from './app/importer.js';
 import { saveFile, saveMany, shareFile, canShare, checkForUpdate, installUpdate, onNativeUpdateEvent, APP_VERSION, platform } from './app/platform.js';
 import { saveProject, getProject, listProjects, deleteProject } from './app/store.js';
@@ -819,6 +820,7 @@ function panelSize(el) {
       <button class="btn ghost" id="rot">↻ סיבוב 90°</button>
       <button class="btn ghost" id="mir">⇋ היפוך</button>
     </div>
+    <button class="btn secondary wide" id="splitBtn" style="margin-bottom:14px">✂️ פיצול לכמה חישוקים (לעיצוב גדול)</button>
     <div class="field"><label>סוג הבד</label><select id="fab">${Object.entries(FABRICS).map(([k, v]) => `<option value="${k}" ${k === P.settings.fabric ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select><div class="hint">משנה צפיפות, שכבת בסיס ופיצוי משיכה בהתאם לבד</div></div>
     ${statsHtml()}`;
   $('#hoop', el).onchange = (e) => { P.settings.hoop = e.target.value; renderPanel(); scheduleCompile(0); preview.hoop = hoop(); setTimeout(() => preview.fit(), 50); };
@@ -829,6 +831,7 @@ function panelSize(el) {
   $('#dw', el).onchange = (e) => { const v = +e.target.value * 10; if (v > 0 && b.w > 0) scaleDesign(v / b.w); };
   $('#dh', el).onchange = (e) => { const v = +e.target.value * 10; if (v > 0 && b.h > 0) scaleDesign(v / b.h); };
   $('#fit', el).onclick = () => scaleDesign(fitScaleForHoop());
+  $('#splitBtn', el).onclick = () => splitDialog();
   $('#rot', el).onclick = () => { P.objects = transformObjects(P.objects, { rotate: Math.PI / 2 }); scheduleCompile(0); };
   $('#mir', el).onclick = () => { P.objects = transformObjects(P.objects, { flipX: true }); scheduleCompile(0); };
   $('#fab', el).onchange = (e) => { P.settings.fabric = e.target.value; scheduleCompile(0); };
@@ -1162,6 +1165,7 @@ function exportDialog() {
     </div></div>
     <div class="modal-actions" style="flex-wrap:wrap"><button class="btn" id="save">💾 שמירת קובץ</button>${canShare() ? '<button class="btn secondary" id="share">📤 שיתוף / שליחה</button>' : ''}</div>
     <div class="modal-actions"><button class="btn secondary" id="sheet">📄 דף הוראות (מחטים וצבעים)</button><button class="btn secondary" id="names">📋 קובץ לכל שם</button></div>
+    <div class="modal-actions"><button class="btn secondary" id="splitE">✂️ פיצול לכמה חישוקים</button></div>
     <div class="modal-actions"><button class="btn ghost" id="close">סגירה</button></div>
     <div class="hint">להעברה למכונה: העתיקו את קובץ ה-DST לדיסק און קי (USB) והכניסו אותו למכונה. במכונה בחרו את הקובץ וכוונו את המחטים לפי דף ההוראות.</div>`, (el, close) => {
     $$('#fmts button', el).forEach((b) => (b.onclick = () => { fmt = b.dataset.f; $$('#fmts button', el).forEach((x) => x.classList.toggle('on', x === b)); }));
@@ -1180,8 +1184,14 @@ function exportDialog() {
     if ($('#share', el)) $('#share', el).onclick = async () => { try { await shareFile(fname(), build()); } catch (e) { if (!/cancel/i.test(e.message)) toast('השיתוף נכשל: ' + e.message); } };
     $('#sheet', el).onclick = () => worksheetDialog();
     $('#names', el).onclick = () => namesDialog();
+    $('#splitE', el).onclick = () => splitDialog();
     $('#close', el).onclick = close;
   });
+}
+
+// multi-hooping (src/app/splitdialog.js)
+function splitDialog() {
+  openSplitDialog({ project: P, modal, toast, busy, hoopId: P.settings.hoop, customHoop: P.settings.customHoop, fileBase: machineName(P.name) });
 }
 
 function worksheetDialog() {

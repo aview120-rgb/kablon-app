@@ -195,4 +195,60 @@ await test('logo with thin gold text on white keeps every letter in one colour',
   assert.ok(got >= letters - 1, `letters kept: ${got} of ${letters}`);
 });
 
+await test('multi-hooping: every part fits the hoop, together they cover the design, crosses match', async () => {
+  const { suggestCuts, splitDesign, MARK_COLOR } = await import('../src/engine/split.js');
+  const t = await textToShapes('לאמא היקרה', { font: 'rubik', heightMm: 50, weight: 700 });
+  const move = (s, dx, dy) => ({ ...s, outer: s.outer.map((p) => ({ x: p.x + dx, y: p.y + dy })), holes: s.holes.map((h) => h.map((p) => ({ x: p.x + dx, y: p.y + dy }))) });
+  const heart = libraryShapes('heart', 60).map((s) => move(s, 0, 60));
+  const objs = [{ id: 't', type: 'text', color: '#1b2a6b', shapes: t.shapes.map((s) => move(s, -t.widthMm / 2, -25)), stitch: { kind: 'auto' } }, { id: 'h', color: '#c8102e', shapes: heart, stitch: { kind: 'auto' } }];
+  const hoop = { w: 150, h: 150, shape: 'round' };
+  const { xs, ys } = suggestCuts(objs, hoop, 10);
+  const r = splitDesign(objs, {}, { hoop, xs, ys, overlap: 10 });
+  assert.ok(r.parts.length >= 4, 'parts ' + r.parts.length);
+  const R = (150 - 10) / 2; // usable radius of a 15 cm round hoop (5 mm safety margin)
+  for (const p of r.parts) {
+    assert.ok(p.fits, 'part ' + p.index + ' fits');
+    for (const b of p.blocks) for (const q of b.points) assert.ok(Math.hypot(q.x, q.y) <= R + 0.01, `part ${p.index} stitch inside the round hoop`);
+    assert.equal(p.blocks[0].color, MARK_COLOR, 'crosses are the first colour step');
+    assert.ok(p.blocks.slice(1).every((b) => b.color !== MARK_COLOR));
+  }
+  // coverage: the stitches of all parts (back in place) cover the original shapes
+  const res = 1;
+  const b = designBounds(objs);
+  const W = Math.ceil(b.w / res) + 3, H = Math.ceil(b.h / res) + 3;
+  const want = new Uint8Array(W * H), got = new Uint8Array(W * H);
+  const { pointInShape } = await import('../src/engine/geom.js');
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const px = b.minX + (x + 0.5) * res, py = b.minY + (y + 0.5) * res;
+    if (objs.some((o) => o.shapes.some((s) => pointInShape(px, py, s)))) want[y * W + x] = 1;
+  }
+  for (const p of r.parts) for (const bl of p.blocks.slice(1)) {
+    for (let i = 1; i < bl.points.length; i++) {
+      const a = bl.points[i - 1], c = bl.points[i];
+      if (c.j) continue;
+      const n = Math.max(1, Math.ceil(Math.hypot(c.x - a.x, c.y - a.y) / (res / 2)));
+      for (let k = 0; k <= n; k++) {
+        const x = Math.floor((a.x + ((c.x - a.x) * k) / n + p.offset.x - b.minX) / res), y = Math.floor((a.y + ((c.y - a.y) * k) / n + p.offset.y - b.minY) / res);
+        if (x >= 0 && y >= 0 && x < W && y < H) got[y * W + x] = 1;
+      }
+    }
+  }
+  let need = 0, hit = 0;
+  for (let i = 0; i < W * H; i++) if (want[i]) { need++; if (got[i]) hit++; }
+  assert.ok(hit / need > 0.97, 'covered ' + (hit / need).toFixed(3));
+  // every cross sits at the same fabric spot in both parts that share it
+  for (const m of r.marks) {
+    const owners = r.parts.filter((p) => p.marks.some((q) => Math.abs(q.x - m.x) < 1e-9 && Math.abs(q.y - m.y) < 1e-9));
+    for (const p of owners) {
+      const q = p.marks.find((z) => Math.abs(z.x - m.x) < 1e-9 && Math.abs(z.y - m.y) < 1e-9);
+      assert.ok(Math.abs(q.local.x + p.offset.x - m.x) < 1e-9 && Math.abs(q.local.y + p.offset.y - m.y) < 1e-9);
+      // and the cross centre is really stitched in that part
+      assert.ok(p.blocks[0].points.some((s) => Math.abs(s.x - q.local.x) < 0.01 && Math.abs(s.y - q.local.y) < 0.01), 'cross centre stitched');
+    }
+  }
+  // the files can be written
+  const back = readDST(writeDST(toPattern({ blocks: r.parts[0].blocks })));
+  assert.ok(back.stitches.filter((s) => s[2] === STITCH).length > 100);
+});
+
 console.log(`\n${passed} tests passed`);
