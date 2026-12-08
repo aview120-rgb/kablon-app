@@ -1,7 +1,7 @@
 // Ready-made shapes (original, drawn with simple geometry) and outline/appliqué helpers.
 import { rasterizeRings, shapesFromMask } from './vector.js';
 import { distanceTransform } from './raster.js';
-import { pointInRing } from './geom.js';
+import { pointInRing, pushAll } from './geom.js';
 
 const TAU = Math.PI * 2;
 const circle = (cx, cy, r, n = 96) => Array.from({ length: n }, (_, i) => ({ x: cx + r * Math.cos((i / n) * TAU), y: cy + r * Math.sin((i / n) * TAU) }));
@@ -158,7 +158,7 @@ const MORE_SHAPES = [
   } },
 ];
 
-LIBRARY.push(...MORE_SHAPES);
+pushAll(LIBRARY, MORE_SHAPES);
 
 /** Build stitchable shapes for a library item at a given width (mm). */
 export function libraryShapes(id, widthMm = 50) {

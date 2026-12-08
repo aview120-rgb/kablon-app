@@ -1,3 +1,4 @@
+import { pushAll } from './geom.js';
 // Turning satin: stitches run across the stroke and follow its curve, like a
 // professional digitizer does for lettering and narrow shapes.
 // Method: rasterise the shape, thin it to a centre-line skeleton, walk every
@@ -431,7 +432,7 @@ export function columnShape(shape, o) {
     for (let guard = 0; guard < open.length + 1; guard++) {
       seen.add(cur);
       const px = open[cur].px;
-      seq.push(...(from === 0 ? px : px.slice().reverse()));
+      pushAll(seq, (from === 0 ? px : px.slice().reverse()));
       const outEnd = from === 0 ? 1 : 0;
       const nx = partner.get(cur + ':' + outEnd);
       if (!nx) { endTip = isTip(cur, outEnd); break; }
@@ -596,7 +597,7 @@ export function columnShape(shape, o) {
     if (!c.closed && cand.length > 1 && c.len < Math.min(width * 2.2, longest * 0.6)) spurs.push(c.zig);
     else { runs.push(c.zig); centres.push(c.centre); }
   }
-  if (!runs.length && spurs.length) { runs.push(...spurs.splice(0)); runs.forEach(() => centres.push(null)); }
+  if (!runs.length && spurs.length) { pushAll(runs, spurs.splice(0)); runs.forEach(() => centres.push(null)); }
   if (!runs.length) return null;
   // what the columns could not reach at all (big serif balls): filled first, under the columns
   const gapMask = new Uint8Array(w * h);

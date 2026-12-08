@@ -3,7 +3,7 @@ import {
   quantize, modeFilter, despeckle, removeSmallRegions, mergeThinRegions, components, traceMask, borderLabel,
   labToRgb, rgbToHex, hexToRgb, rgbToLab, labDist, resizeImage, smoothImage, distanceTransform,
 } from './raster.js';
-import { ringsToShapes, simplifyRing, densifyRing, smoothRing, shapeArea, ringBounds, transformShape, dist, pointInShape } from './geom.js';
+import { ringsToShapes, simplifyRing, densifyRing, smoothRing, shapeArea, ringBounds, transformShape, dist, pointInShape, pushAll } from './geom.js';
 import { stitchShape, limitStitchLength, dropTiny, lockAt, DEFAULTS, runLine } from './stitch.js';
 import { STITCH, JUMP, TRIM, COLOR, END } from './formats.js';
 import { outlineBand, insetShapes } from './library.js';
@@ -505,7 +505,7 @@ export function compileDesign(objects, settings = {}) {
         if (!sp.length) continue;
         if (pts.length || pos) sp[0] = { ...sp[0], j: true, t: pos ? dist(pos, sp[0]) > o.trimDistance : false };
         if (pts.length && pos && dist(pos, sp[0]) <= 1.2) sp[0] = { x: sp[0].x, y: sp[0].y };
-        pts.push(...sp);
+        pushAll(pts, sp);
         pos = pts[pts.length - 1];
       }
     }
@@ -515,7 +515,7 @@ export function compileDesign(objects, settings = {}) {
     const last = blocks[blocks.length - 1];
     if (last && !obj.forceNewBlock && !last.forced && last.color.toLowerCase() === obj.color.toLowerCase()) {
       if (pts[0] && last.points.length) pts[0] = { ...pts[0], j: true, t: dist(last.points[last.points.length - 1], pts[0]) > o.trimDistance };
-      last.points.push(...pts);
+      pushAll(last.points, pts);
       last.objectIds.push(obj.id);
     } else {
       pts[0] = { ...pts[0], j: true, t: false };
@@ -538,12 +538,12 @@ function addLocks(pts) {
     if (startsSection) {
       out.push(p);
       const nxt = pts[i + 1];
-      if (nxt && !nxt.j) out.push(...lockAt(p, nxt));
-      if (endsSection && i !== pts.length - 1) out.push(...lockAt(p, pts[i - 1] || null));
+      if (nxt && !nxt.j) pushAll(out, lockAt(p, nxt));
+      if (endsSection && i !== pts.length - 1) pushAll(out, lockAt(p, pts[i - 1] || null));
       continue;
     }
     out.push(p);
-    if (endsSection) out.push(...lockAt(p, pts[i - 1]));
+    if (endsSection) pushAll(out, lockAt(p, pts[i - 1]));
   }
   return out;
 }

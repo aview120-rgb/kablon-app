@@ -7,7 +7,7 @@
 //    on the crosses sewn by the previous part,
 //  - is re-centred on its own hoop centre (the offset is kept so the placement is known).
 import { rasterizeRings, shapesFromMask } from './vector.js';
-import { ringBounds } from './geom.js';
+import { ringBounds, pushAll } from './geom.js';
 import { compileDesign, designBounds } from './design.js';
 import { limitStitchLength } from './stitch.js';
 
@@ -256,11 +256,11 @@ export function splitDesign(objects, settings, { hoop, xs = [], ys = [], overlap
       myMarks.forEach((m, i) => {
         const cr = crossStitches(m);
         cr[0] = { ...cr[0], j: i > 0, t: i > 0 };
-        pts.push(...cr);
+        pushAll(pts, cr);
       });
       blocks.push({ color: MARK_COLOR, points: pts, name: 'סימני יישור – לרקום ראשון', marks: true, objectIds: [] });
     }
-    blocks.push(...comp.blocks);
+    pushAll(blocks, comp.blocks);
     // re-centre on this part's hoop
     for (const bl of blocks) bl.points = limitStitchLength(bl.points.map((p) => ({ ...p, x: p.x - offset.x, y: p.y - offset.y })), 7);
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;

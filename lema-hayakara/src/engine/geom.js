@@ -331,3 +331,10 @@ export function smoothRing(r, radius = 2, cornerCos = 0.2) {
   }
   return out;
 }
+
+/** Append many items without spreading them as call arguments (a spread of ~100k+ items overflows the stack). */
+export function pushAll(target, items) {
+  if (!items) return target;
+  for (let i = 0; i < items.length; i++) target.push(items[i]);
+  return target;
+}

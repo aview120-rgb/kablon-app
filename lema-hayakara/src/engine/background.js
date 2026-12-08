@@ -2,7 +2,7 @@
 // a fill with "knock-out" holes under the letters plus an optional satin border.
 import { rasterizeRings, shapesFromMask } from './vector.js';
 import { distanceTransform } from './raster.js';
-import { ringBounds } from './geom.js';
+import { ringBounds, pushAll } from './geom.js';
 
 function outline(kind, b, margin, radius) {
   const x0 = b.minX - margin, y0 = b.minY - margin, x1 = b.maxX + margin, y1 = b.maxY + margin;
@@ -32,7 +32,7 @@ function outline(kind, b, margin, radius) {
  */
 export function makeBackground(objects, spec) {
   const shapes = [];
-  for (const o of objects) if (o.shapes && o.visible !== false && !o.isBackground) shapes.push(...o.shapes);
+  for (const o of objects) if (o.shapes && o.visible !== false && !o.isBackground) pushAll(shapes, o.shapes);
   if (!shapes.length) return [];
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const s of shapes) { const b = ringBounds(s.outer); minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY); maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY); }

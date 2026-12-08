@@ -308,4 +308,13 @@ await test('portrait: a shaded face keeps its dark eyes, skin tones, ≤12 colou
   assert.ok(designStats(c).longest <= 7.05, 'longest ' + designStats(c).longest);
 });
 
+await test('very large designs: 250,000 stitches in one colour do not overflow', () => {
+  const pts = [];
+  for (let i = 0; i < 250000; i++) pts.push({ x: (i % 500) * 1, y: Math.floor(i / 500) * 1 });
+  const objs = [{ id: 'a', color: '#000000', points: pts }, { id: 'b', color: '#000000', points: pts.slice(0, 200000) }];
+  const c = compileDesign(objs);
+  assert.equal(c.blocks.length, 1);
+  assert.ok(c.blocks[0].points.length > 400000);
+});
+
 console.log(`\n${passed} tests passed`);

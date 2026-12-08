@@ -1,6 +1,6 @@
 // Stitch generation: tatami fill, satin, running stitch, underlay, travel.
 // Output: arrays of points {x, y, j?: true (jump), t?: true (trim before)} in mm.
-import { rotatePoint, pointInShape, offsetRing, ringArea, dist, ringLength } from './geom.js';
+import { rotatePoint, pointInShape, offsetRing, ringArea, dist, ringLength, pushAll } from './geom.js';
 import { satinShape, columnShape, centerlines } from './satin.js';
 
 export const DEFAULTS = {
@@ -128,7 +128,7 @@ export function fillShape(shape, opt = {}) {
         pts.push({ x: xb, y: r.y + spacing / 2 });
       } else {
         const k = Math.round(r.y / spacing);
-        pts.push(...tatamiRow(xa, xb, r.y, k, o.stitchLength, fwd));
+        pushAll(pts, tatamiRow(xa, xb, r.y, k, o.stitchLength, fwd));
       }
     });
     runs.push(pts.map((p) => rotatePoint(p, angle)));
@@ -225,7 +225,7 @@ export function joinRuns(runs, start, shape, o, allowReverse = true) {
         }
       }
     }
-    out.push(...r);
+    pushAll(out, r);
     cur = out[out.length - 1];
   }
   return out;
@@ -277,7 +277,7 @@ export function stitchShape(shape, opt, start) {
     if (kind === 'run') {
       for (const hole of shape.holes) {
         const hl = o.bean !== false ? beanLine(startRingNear(hole, line[line.length - 1]), Math.min(o.runLength, 2), true) : runLine(startRingNear(hole, line[line.length - 1]), o.runLength, true);
-        if (hl.length) { hl[0] = { ...hl[0], j: true, t: dist(line[line.length - 1], hl[0]) > o.trimDistance }; line.push(...hl); }
+        if (hl.length) { hl[0] = { ...hl[0], j: true, t: dist(line[line.length - 1], hl[0]) > o.trimDistance }; pushAll(line, hl); }
       }
     }
     return line;
@@ -297,18 +297,18 @@ export function stitchShape(shape, opt, start) {
         const ul = joinRuns(sat.underlays, pos, shape, o);
         if (ul.length) {
           if (pts.length) { const d = dist(pts[pts.length - 1], ul[0]); if (d > 1.2 && !segmentInside(pts[pts.length - 1], ul[0], shape)) ul[0] = { ...ul[0], j: true, t: d > o.trimDistance }; }
-          pts.push(...ul); pos = pts[pts.length - 1];
+          pushAll(pts, ul); pos = pts[pts.length - 1];
         }
       }
       // leftover spots (serif balls, junction corners): small satin patches sewn first, so the columns cover their edges,
       // laid in the direction that crosses them best so they blend into the stroke
       const patches = [];
       // short side strokes (serifs, little arms) first, so the main columns lie on top of their joins
-      if (sat.spurs) patches.push(...sat.spurs);
+      if (sat.spurs) pushAll(patches, sat.spurs);
       for (const g of sat.gaps) {
         // a blob gets its own small turning-satin column; fall back to straight satin
         const sub = g.width && g.width > 2.2 ? satinShape(g, { ...o, underlay: false, pullComp: 0.05 }) : null;
-        if (sub && sub.runs.length) patches.push(...sub.runs);
+        if (sub && sub.runs.length) pushAll(patches, sub.runs);
         else {
           // lay the patch in the direction of the nearest satin column so it blends in
           let ang = bestSatinAngle(g, o);
@@ -319,7 +319,7 @@ export function stitchShape(shape, opt, start) {
             let bd = Infinity;
             for (const d of sat.dirs) { const dd = (d.x - cx) ** 2 + (d.y - cy) ** 2; if (dd < bd) { bd = dd; ang = d.ang; } }
           }
-          patches.push(...fillShape(g, { ...o, mode: 'satin', angle: ang, spacing: o.satinSpacing, pullComp: 0.1 }));
+          pushAll(patches, fillShape(g, { ...o, mode: 'satin', angle: ang, spacing: o.satinSpacing, pullComp: 0.1 }));
         }
       }
       if (patches.length) {
@@ -328,11 +328,11 @@ export function stitchShape(shape, opt, start) {
           if (pos && pts.length) {
             const d = dist(pos, gj[0]);
             if (d > 1.2) {
-              if (segmentInside(pos, gj[0], shape)) pts.push(...runLine([pos, gj[0]], o.runLength).slice(1, -1));
+              if (segmentInside(pos, gj[0], shape)) pushAll(pts, runLine([pos, gj[0]], o.runLength).slice(1, -1));
               else gj[0] = { ...gj[0], j: true, t: d > o.trimDistance };
             }
           }
-          pts.push(...gj); pos = pts[pts.length - 1];
+          pushAll(pts, gj); pos = pts[pts.length - 1];
         }
       }
       if (sat.centres) {
@@ -352,20 +352,20 @@ export function stitchShape(shape, opt, start) {
           let seq = [];
           if (it.c) {
             const ul = rev ? it.c.slice().reverse() : it.c;
-            seq.push(...ul);
+            pushAll(seq, ul);
             // the column starts where the underlay ended
             let z = it.z;
             if (dist(z[0], ul[ul.length - 1]) > dist(z[z.length - 1], ul[ul.length - 1])) z = z.slice().reverse();
-            seq.push(...z);
+            pushAll(seq, z);
           } else seq = rev ? it.z.slice().reverse() : it.z.slice();
           if (cur && pts.length) {
             const d = dist(cur, seq[0]);
             if (d > 1.2) {
-              if (segmentInside(cur, seq[0], shape)) pts.push(...runLine([cur, seq[0]], o.runLength).slice(1, -1));
+              if (segmentInside(cur, seq[0], shape)) pushAll(pts, runLine([cur, seq[0]], o.runLength).slice(1, -1));
               else seq[0] = { ...seq[0], j: true, t: d > o.trimDistance };
             }
           }
-          pts.push(...seq);
+          pushAll(pts, seq);
           cur = pts[pts.length - 1];
         }
         return pts;
@@ -374,11 +374,11 @@ export function stitchShape(shape, opt, start) {
       if (pts.length && top.length) {
         const d = dist(pts[pts.length - 1], top[0]);
         if (d > 1.2) {
-          if (segmentInside(pts[pts.length - 1], top[0], shape)) pts.push(...runLine([pts[pts.length - 1], top[0]], o.runLength).slice(1, -1));
+          if (segmentInside(pts[pts.length - 1], top[0], shape)) pushAll(pts, runLine([pts[pts.length - 1], top[0]], o.runLength).slice(1, -1));
           else top[0] = { ...top[0], j: true, t: d > o.trimDistance };
         }
       }
-      pts.push(...top);
+      pushAll(pts, top);
       return pts;
     }
   }
@@ -388,14 +388,14 @@ export function stitchShape(shape, opt, start) {
     const ringIn = offsetRing(shape.outer, -inset);
     const r0 = pos ? startRingNear(ringIn, pos) : ringIn;
     const edge = runLine(r0, 2.5, true);
-    if (edge.length > 2) { pts.push(...edge); pos = pts[pts.length - 1]; }
+    if (edge.length > 2) { pushAll(pts, edge); pos = pts[pts.length - 1]; }
     if (!isSatin && width > 3) {
       // sparse perpendicular fill underlay
       const ul = fillShape({ outer: ringIn, holes: shape.holes.map((h) => offsetRing(h, inset)) }, {
         ...o, mode: 'tatami', angle: angle + Math.PI / 2, spacing: 2.2, stitchLength: 3.5, pullComp: 0,
       });
       const joined = joinRuns(ul, pos, shape, o);
-      if (joined.length) { pts.push(...joined); pos = pts[pts.length - 1]; }
+      if (joined.length) { pushAll(pts, joined); pos = pts[pts.length - 1]; }
     }
   }
   const runs = fillShape(shape, { ...o, angle, mode: isSatin ? 'auto' : 'tatami' });
@@ -405,10 +405,10 @@ export function stitchShape(shape, opt, start) {
     if (d > 1.2 && !segmentInside(pts[pts.length - 1], top[0], shape)) top[0] = { ...top[0], j: true, t: d > o.trimDistance };
     else if (d > 1.2) {
       const tr = runLine([pts[pts.length - 1], top[0]], o.runLength);
-      pts.push(...tr.slice(1, -1));
+      pushAll(pts, tr.slice(1, -1));
     }
   }
-  pts.push(...top);
+  pushAll(pts, top);
   return pts;
 }
 

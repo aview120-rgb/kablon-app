@@ -9,7 +9,7 @@
 import { thin, branches } from './satin.js';
 import { distanceTransform } from './raster.js';
 import { shapesFromMask } from './vector.js';
-import { simplifyLine } from './geom.js';
+import { simplifyLine, pushAll } from './geom.js';
 
 // ---------- detection ----------
 /** Is this picture essentially black lines on white (fax, scan, drawing)? */
@@ -182,7 +182,7 @@ function routeComponent(nodes, edges, compEdges, startPos) {
     odd.delete(s); odd.delete(found);
     const path = [];
     for (let n = found; n !== s;) { const [p, e] = prev.get(n); path.push(e); n = p; }
-    extra.push(...path);
+    pushAll(extra, path);
   }
   // multigraph with the doubled edges, then Hierholzer
   const uses = []; // { e, travel }
@@ -447,8 +447,8 @@ export function lineArt(img, opts = {}) {
           jumps++; if (d > 4) trims++;
         }
         first = false;
-        points.push(...st);
-      } else points.push(...st.slice(1));
+        pushAll(points, st);
+      } else pushAll(points, st.slice(1));
     }
     if (points.length) pos = points[points.length - 1];
   }
