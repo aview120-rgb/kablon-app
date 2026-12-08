@@ -22,16 +22,30 @@ async function getOrt(base) {
   return ortPromise;
 }
 
+// Phones with little memory (navigator.deviceMemory is in GB, rounded) run the models more frugally.
+const deviceMem = (typeof navigator !== 'undefined' && navigator.deviceMemory) || 8;
+const lowMemDevice = deviceMem <= 4;
+
+// Returns { session, kind } – `kind` is the model really used. A model that is not shipped in this
+// build (the phone app leaves out the 176 MB people model to keep the download small) falls back to
+// the accurate general model, which handles people well too.
 async function getSession(kind, base, onProgress) {
   const key = kind;
   if (sessions.has(key)) return sessions.get(key);
   const p = (async () => {
     const ort = await getOrt(base);
     onProgress?.('טוען את מנוע הבינה המלאכותית…');
-    const res = await fetch(base + 'models/' + AI_MODELS[kind].file);
-    const buf = new Uint8Array(await res.arrayBuffer());
-    const lowMem = false;
-    return ort.InferenceSession.create(buf, { executionProviders: ['wasm'], graphOptimizationLevel: lowMem ? 'basic' : 'all', enableCpuMemArena: !lowMem, enableMemPattern: !lowMem, executionMode: 'sequential' });
+    let res = null;
+    try { res = await fetch(base + 'models/' + AI_MODELS[kind].file); } catch { res = null; }
+    // a missing file may also come back as the app page itself (HTML) on the phone's local server
+    const missing = !res || !res.ok || /text\/html/i.test(res.headers.get('content-type') || '');
+    const buf = missing ? null : new Uint8Array(await res.arrayBuffer());
+    if (!buf || buf.length < 100000 || buf[0] === 0x3c) {
+      if (kind !== 'quality') return getSession('quality', base, onProgress);
+      throw new Error('קובץ הבינה המלאכותית חסר באפליקציה');
+    }
+    const session = await ort.InferenceSession.create(buf, { executionProviders: ['wasm'], graphOptimizationLevel: lowMemDevice ? 'basic' : 'all', enableCpuMemArena: !lowMemDevice, enableMemPattern: !lowMemDevice, executionMode: 'sequential' });
+    return { session, kind };
   })();
   sessions.set(key, p);
   p.catch(() => sessions.delete(key));
@@ -43,9 +57,10 @@ async function getSession(kind, base, onProgress) {
  * base: URL prefix where /models and /ort live.
  */
 export async function removeBackground(img, { kind = 'quality', base = './', onProgress, threshold = 0.5, keepDetails = false } = {}) {
-  const m = AI_MODELS[kind];
   const ort = await getOrt(base);
-  const session = await getSession(kind, base, onProgress);
+  const got = await getSession(kind, base, onProgress);
+  const session = got.session;
+  const m = AI_MODELS[got.kind];
   onProgress?.('הבינה המלאכותית מזהה את האובייקט…');
   const S = m.size;
   // resize to S x S (box sampling) and normalise
@@ -68,7 +83,8 @@ export async function removeBackground(img, { kind = 'quality', base = './', onP
   const feeds = { [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, S, S]) };
   const out = await session.run(feeds, [session.outputNames[0]]);
   let pred = Float32Array.from(out[session.outputNames[0]].data);
-  if (m.tta) {
+  // the mirrored second pass doubles the memory and time – skipped on phones with little memory
+  if (m.tta && !lowMemDevice) {
     // second pass on the mirrored picture, averaged: steadier, cleaner edges
     onProgress?.('בודק שוב לדיוק מרבי…');
     const flipped = new Float32Array(input.length);

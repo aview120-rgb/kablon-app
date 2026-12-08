@@ -85,6 +85,8 @@ jobs:
       - name: Set version
         run: npm version --no-git-tag-version --allow-same-version 1.0.${{ github.run_number }}
       - run: npm run build
+      - name: Slim the phone build (no people model, no duplicate wasm)
+        run: node scripts/prune-android.mjs
       - run: npx cap sync android
       - name: Prepare signing key
         working-directory: lema-hayakara/android
@@ -198,6 +200,7 @@ jobs:
           body: |
             ## הורדה
             - **אנדרואיד:** הורידו את קובץ ה-`.apk`, פתחו אותו ואשרו "התקנה ממקור לא ידוע" (פעם אחת).
+              אם מופיע "האפליקציה לא הותקנה": מוחקים קודם את הגרסה הקודמת (גם מ"תיקייה מאובטחת" / "אפליקציות כפולות" אם הותקנה שם), מוודאים שיש לפחות 1GB פנוי, ואם Play Protect עוצר – "פרטים נוספים" ← "התקן בכל זאת".
             - **Windows:** הורידו את `LeImaHayakara-Setup-….exe` ולחצו עליו פעמיים. אם מופיעה אזהרה כחולה – "מידע נוסף" ← "הפעל בכל זאת".
 
             עדכון מותקן מעל הגרסה הקיימת – לא צריך למחוק, והעבודות השמורות נשארות.
