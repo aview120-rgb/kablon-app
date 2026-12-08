@@ -107,8 +107,56 @@ function scheduleCompile(delay = 120) {
   compileTimer = setTimeout(runCompile, delay);
 }
 
+// fingerprint of the geometry of some objects – to know when something derived from them is stale
+function geoSig(objs) {
+  let s = '';
+  for (const o of objs) {
+    if (o.visible === false) continue;
+    s += o.id + ':';
+    if (o.shapes) for (const x of o.shapes) { const a = x.outer[0], m = x.outer[x.outer.length >> 1]; s += x.outer.length + ',' + a.x.toFixed(2) + ',' + a.y.toFixed(2) + ',' + m.x.toFixed(2) + ',' + m.y.toFixed(2) + ';'; }
+    if (o.points && o.points.length) { const a = o.points[0], z = o.points[o.points.length - 1]; s += o.points.length + ',' + a.x.toFixed(2) + ',' + a.y.toFixed(2) + ',' + z.x.toFixed(2) + ',' + z.y.toFixed(2); }
+    s += '|';
+  }
+  return s;
+}
+// outlines are re-drawn round their colour, and the background round the design, whenever those change
+let derivedBusy = Promise.resolve();
+function refreshDerived() {
+  // one at a time, so two quick changes never build the background twice
+  derivedBusy = derivedBusy.then(refreshDerivedNow, refreshDerivedNow);
+  return derivedBusy;
+}
+async function refreshDerivedNow() {
+  if (!P) return;
+  for (const ol of P.objects.filter((o) => o.outlineOf)) {
+    let src = P.objects.filter((o) => ol.outlineOf.ids.includes(o.id) && o.shapes);
+    if (!src.length) {
+      // the objects were replaced (e.g. the picture was converted again): follow the same colour
+      src = P.objects.filter((o) => !o.outlineOf && !o.isBackground && o.shapes && o.color.toLowerCase() === ol.outlineOf.color);
+      ol.outlineOf = { ...ol.outlineOf, ids: src.map((o) => o.id) };
+    }
+    if (!src.length) { P.objects = P.objects.filter((x) => x !== ol); continue; }
+    const sig = geoSig(src);
+    if (sig === ol.srcSig) continue;
+    try { ol.shapes = await call('outline', { shapes: src.flatMap((o) => o.shapes), widthMm: ol.outlineOf.width || 2.2 }); ol.srcSig = sig; } catch { /* keep the old one */ }
+  }
+  if (P.background && P.background.shape !== 'none' && P.objects.some((o) => o.isBackground)) {
+    const fg = P.objects.filter((o) => !o.isBackground);
+    const sig = geoSig(fg);
+    if (P.bgSig && sig !== P.bgSig && fg.length) {
+      try {
+        const bg = await call('background', { objects: fg, spec: P.background });
+        P.objects = [...bg, ...fg];
+      } catch { /* keep the old one */ }
+    }
+    P.bgSig = sig;
+  }
+}
+
 async function runCompile() {
   const seq = ++compileSeq;
+  await refreshDerived();
+  if (seq !== compileSeq) return;
   assignNeedles();
   const objs = P.objects.filter((o) => o.visible !== false);
   try {
@@ -860,8 +908,8 @@ function panelSize(el) {
     <div class="field"><label>חישוק</label><select id="hoop">${HOOPS.map((x) => `<option value="${x.id}" ${x.id === P.settings.hoop ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>
       ${h.custom ? `<div class="grid2" style="margin-top:8px"><input type="number" id="chw" value="${(P.settings.customHoop.w / 10).toFixed(1)}" step="0.5" aria-label="רוחב חישוק" /><input type="number" id="chh" value="${(P.settings.customHoop.h / 10).toFixed(1)}" step="0.5" aria-label="גובה חישוק" /></div><div class="hint">רוחב × גובה בס״מ (שטח הרקמה של החישוק)</div>` : `<div class="hint">המידות משוערות – בדקו מול החישוק שלכם. נשמר מרווח ביטחון של ${HOOP_MARGIN} מ״מ.</div>`}</div>
     <div class="grid2">
-      <div class="field"><label>רוחב (ס״מ)</label><input type="number" id="dw" step="0.1" min="0.5" value="${(b.w / 10).toFixed(1)}" /></div>
-      <div class="field"><label>גובה (ס״מ)</label><input type="number" id="dh" step="0.1" min="0.5" value="${(b.h / 10).toFixed(1)}" /></div>
+      <div class="field"><label>רוחב (ס״מ)</label><input type="number" id="dw" step="0.1" min="0.5" value="${b.w ? (b.w / 10).toFixed(1) : ''}" placeholder="…" /></div>
+      <div class="field"><label>גובה (ס״מ)</label><input type="number" id="dh" step="0.1" min="0.5" value="${b.h ? (b.h / 10).toFixed(1) : ''}" placeholder="…" /></div>
     </div>
     <div class="row" style="margin-bottom:14px">
       <button class="btn secondary" id="fit">התאם לחישוק</button>
@@ -1144,6 +1192,7 @@ async function applyBackground() {
   busy(true, 'יוצר רקע ומסגרת…');
   try {
     const bg = await call('background', { objects: P.objects, spec: b });
+    P.bgSig = geoSig(P.objects);
     P.objects = [...bg, ...P.objects];
   } catch (e) { toast('שגיאה ביצירת הרקע: ' + e.message, 4000); }
   finally { busy(false); }
@@ -1381,7 +1430,7 @@ const undoStack = [];
 const redoStack = [];
 let lastState = null;
 let restoring = false;
-function snapshot() { return JSON.stringify({ objects: P.objects, background: P.background || null, settings: P.settings, needles: P.needles }); }
+function snapshot() { return JSON.stringify({ objects: P.objects, background: P.background || null, bgSig: P.bgSig || null, settings: P.settings, needles: P.needles }); }
 function trackUndo() {
   if (!P) return;
   const cur = snapshot();
@@ -1398,7 +1447,7 @@ function resetUndo() { undoStack.length = 0; redoStack.length = 0; lastState = n
 function pushUndo() { /* snapshots are taken automatically on every change */ }
 function restoreState(str) {
   const st = JSON.parse(str);
-  P.objects = st.objects; P.background = st.background; P.settings = st.settings; P.needles = st.needles;
+  P.objects = st.objects; P.background = st.background; P.bgSig = st.bgSig; P.settings = st.settings; P.needles = st.needles;
   restoring = true;
   clearSelection();
   renderPanel();
@@ -1902,7 +1951,8 @@ async function addOutlineForColor(g) {
   try {
     const band = await call('outline', { shapes, widthMm: 2.2 });
     const lastIdx = Math.max(...g.objs.map((o) => P.objects.indexOf(o)));
-    P.objects.splice(lastIdx + 1, 0, { id: newId(), type: 'region', name: 'קו מתאר', color: '#1b1b1b', shapes: band, stitch: { kind: 'satin' }, visible: true });
+    const srcObjs = g.objs.filter((o) => o.shapes);
+    P.objects.splice(lastIdx + 1, 0, { id: newId(), type: 'region', name: 'קו מתאר', color: '#1b1b1b', shapes: band, stitch: { kind: 'satin' }, visible: true, outlineOf: { ids: srcObjs.map((o) => o.id), color: g.color, width: 2.2 }, srcSig: geoSig(srcObjs) });
     renderPanel();
     await runCompile();
     toast('נוסף קו מתאר שחור – אפשר לשנות לו צבע ברשימה');
