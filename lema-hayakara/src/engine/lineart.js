@@ -291,7 +291,11 @@ export function lineArt(img, opts = {}) {
   const heightMm = (o.widthMm * ch) / cw;
   // work grid: fine enough for smooth lines, bounded for speed
   const res = Math.max(0.06, o.widthMm / 3200, Math.sqrt((o.widthMm * heightMm) / 9e6));
-  const rd = Math.max(1, (o.detail / 2) / res);
+  // lines are only joined where they really touch (or the scan broke them); joining everything closer than
+  // the machine can separate turned windows, arches and friezes into a mesh of polygons. The "less detail"
+  // choice still joins more for a cleaner, simpler result.
+  const mergeMm = o.mergeMm ?? (o.detail >= 0.85 ? 0.3 : o.detail >= 0.55 ? 0.12 : 0.08);
+  const rd = Math.max(1, mergeMm / res);
   const pad = Math.ceil(rd) + 6;
   const W = Math.max(8, Math.round(o.widthMm / res)) + 2 * pad, H = Math.max(8, Math.round(heightMm / res)) + 2 * pad;
   const srcPerMm = cw / o.widthMm;
