@@ -9,6 +9,28 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const DIST = path.join(__dirname, '..', 'dist');
+
+// ---- a small log file the user can send us when something goes wrong
+// (%APPDATA%\LeImaHayakara\lema-log.txt)
+function logLine(...a) {
+  try {
+    const f = path.join(app.getPath('userData'), 'lema-log.txt');
+    if (fs.existsSync(f) && fs.statSync(f).size > 2e6) fs.renameSync(f, f + '.old');
+    fs.appendFileSync(f, new Date().toISOString() + ' ' + a.map((x) => (x && x.stack) || String(x)).join(' ') + '\n');
+  } catch { /* never let logging break the app */ }
+}
+process.on('uncaughtException', (e) => logLine('uncaught', e));
+process.on('unhandledRejection', (e) => logLine('unhandled', e));
+
+// Old or unusual graphics drivers can crash Chromium's GPU process (white or frozen window).
+// After such a crash the app restarts itself once with software drawing, and remembers it.
+const gpuFlag = () => path.join(app.getPath('userData'), 'no-gpu');
+try { if (fs.existsSync(gpuFlag())) app.disableHardwareAcceleration(); } catch { /* ignore */ }
+
+// only one copy of the app: a second launch brings the open window to the front instead of starting
+// a second engine on the same saved-jobs database
+if (!app.requestSingleInstanceLock()) { app.quit(); }
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 let win = null;
 let updater = null;
 let lastUpdate = null;
@@ -23,8 +45,9 @@ function setupUpdater() {
   updater.autoInstallOnAppQuit = true;
   updater.on('update-available', (i) => { lastUpdate = i; send({ type: 'available', version: i.version }); });
   updater.on('update-downloaded', (i) => { lastUpdate = i; send({ type: 'downloaded', version: i.version }); });
-  updater.on('error', (e) => console.warn('update error', e && e.message));
-  if (app.isPackaged) setTimeout(() => updater.checkForUpdates().catch(() => {}), 8000);
+  // no internet is normal for this app – update errors are only written to the log, never shown
+  updater.on('error', (e) => logLine('update check skipped:', e && e.message));
+  if (app.isPackaged) setTimeout(() => { try { updater.checkForUpdates().catch(() => {}); } catch { /* offline */ } }, 8000);
 }
 
 function createWindow() {
@@ -39,7 +62,22 @@ function createWindow() {
   Menu.setApplicationMenu(null);
   win.loadURL('app://lema/index.html');
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('console-message', (_e, level, message, line, source) => { if (level >= 3) logLine('page error:', message, source + ':' + line); });
+  // the page crashed or ran out of memory (very large designs, AI on a small computer): reload it
+  win.webContents.on('render-process-gone', (_e, d) => {
+    logLine('page gone:', d && d.reason);
+    if (d && d.reason !== 'clean-exit' && win && !win.isDestroyed()) setTimeout(() => win.reload(), 800);
+  });
+  win.on('unresponsive', () => logLine('window not responding'));
 }
+
+app.on('child-process-gone', (_e, d) => {
+  if (d && d.type === 'GPU' && d.reason !== 'clean-exit') {
+    logLine('GPU process gone:', d.reason, '– switching to software drawing');
+    try { fs.writeFileSync(gpuFlag(), 'GPU crashed ' + new Date().toISOString()); } catch { /* ignore */ }
+    if (!app.isQuitting) { app.relaunch(); app.exit(0); }
+  }
+});
 
 app.whenReady().then(() => {
   protocol.handle('app', async (req) => {
@@ -66,18 +104,22 @@ app.whenReady().then(() => {
       filters: [{ name: path.extname(name).slice(1).toUpperCase() || 'File', extensions: [path.extname(name).slice(1) || '*'] }, { name: 'All', extensions: ['*'] }],
     });
     if (r.canceled || !r.filePath) return null;
-    fs.writeFileSync(r.filePath, Buffer.from(bytes));
+    try { fs.writeFileSync(r.filePath, Buffer.from(bytes)); }
+    catch (e) { logLine('save failed', r.filePath, e); throw new Error('לא הצלחנו לשמור בתיקייה הזאת – נסו תיקייה אחרת (למשל "מסמכים" או דיסק און קי)'); }
     return r.filePath;
   });
   ipcMain.handle('lema:saveMany', async (_e, files) => {
     const r = await dialog.showOpenDialog(win, { title: 'בחרו תיקייה לשמירת הקבצים', defaultPath: app.getPath('documents'), properties: ['openDirectory', 'createDirectory'] });
     if (r.canceled || !r.filePaths[0]) return null;
-    for (const f of files) fs.writeFileSync(path.join(r.filePaths[0], path.basename(f.name)), Buffer.from(f.bytes));
+    try { for (const f of files) fs.writeFileSync(path.join(r.filePaths[0], path.basename(f.name)), Buffer.from(f.bytes)); }
+    catch (e) { logLine('saveMany failed', r.filePaths[0], e); throw new Error('לא הצלחנו לשמור בתיקייה הזאת – נסו תיקייה אחרת (למשל "מסמכים" או דיסק און קי)'); }
     return r.filePaths[0];
   });
   ipcMain.handle('lema:checkUpdates', async () => {
     if (!updater || !app.isPackaged) return { available: false, version: app.getVersion() };
-    const r = await updater.checkForUpdates();
+    let r;
+    try { r = await updater.checkForUpdates(); }
+    catch (e) { logLine('update check failed', e && e.message); return { available: false, version: app.getVersion(), offline: true }; }
     const v = r && r.updateInfo ? r.updateInfo.version : app.getVersion();
     const available = !!(r && r.updateInfo && r.updateInfo.version !== app.getVersion() && r.isUpdateAvailable !== false);
     return { available, version: v };
@@ -118,27 +160,57 @@ app.whenReady().then(() => {
   };
   const isFontFile = (f) => /\.(ttf|otf|ttc)$/i.test(f);
   let fontCache = null;
-  const scanFonts = () => {
+  // A Windows computer has hundreds of fonts (some 20 MB+). Only the font's table directory and its
+  // "name" and "OS/2" tables are read, and the work yields between files so the window never freezes.
+  const readFontHead = async (file) => {
+    const fh = await fs.promises.open(file, 'r');
+    try {
+      const st = await fh.stat();
+      const head = Buffer.alloc(Math.min(st.size, 12 + 16 * 64 + 16));
+      await fh.read(head, 0, head.length, 0);
+      let base = 0;
+      if (head.toString('latin1', 0, 4) === 'ttcf') {
+        base = head.readUInt32BE(12);
+        await fh.read(head, 0, Math.min(head.length, st.size - base), base);
+      }
+      const n = head.readUInt16BE(4);
+      const need = [];
+      for (let i = 0; i < n && 12 + i * 16 + 16 <= head.length; i++) {
+        const o = 12 + i * 16, tag = head.toString('latin1', o, o + 4);
+        if (tag === 'name' || tag === 'OS/2') need.push({ off: head.readUInt32BE(o + 8), len: head.readUInt32BE(o + 12) });
+      }
+      // build a small sparse copy of the file that holds just those parts at their real offsets
+      const end = Math.max(base + head.length, ...need.map((t) => t.off + t.len));
+      if (end > 64e6) return null;
+      const buf = Buffer.alloc(end);
+      head.copy(buf, base);
+      if (base) { const h0 = Buffer.alloc(16); await fh.read(h0, 0, 16, 0); h0.copy(buf, 0); }
+      for (const t of need) if (t.off + t.len <= st.size) await fh.read(buf, t.off, t.len, t.off);
+      return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+    } finally { await fh.close(); }
+  };
+  const scanFonts = async () => {
     const out = [];
-    const walk = (dir, depth) => {
+    const walk = async (dir, depth) => {
       let names = [];
-      try { names = fs.readdirSync(dir); } catch { return; }
+      try { names = await fs.promises.readdir(dir); } catch { return; }
       for (const n of names) {
         const full = path.join(dir, n);
-        let st; try { st = fs.statSync(full); } catch { continue; }
-        if (st.isDirectory()) { if (depth < 3) walk(full, depth + 1); continue; }
-        if (!isFontFile(n) || st.size > 40e6) continue;
+        let st; try { st = await fs.promises.stat(full); } catch { continue; }
+        if (st.isDirectory()) { if (depth < 3) await walk(full, depth + 1); continue; }
+        if (!isFontFile(n) || st.size > 60e6) continue;
         try {
-          const info = fontInfo(new Uint8Array(fs.readFileSync(full)));
+          const bytes = await readFontHead(full);
+          const info = bytes && fontInfo(bytes);
           if (info) out.push({ path: full, ...info });
         } catch { /* not a font we can read */ }
       }
     };
-    for (const d of fontDirs()) walk(d, 0);
+    for (const d of fontDirs()) await walk(d, 0);
     out.sort((a, b) => (b.hebrew - a.hebrew) || a.family.localeCompare(b.family));
     return out;
   };
-  ipcMain.handle('lema:systemFonts', async () => { if (!fontCache) fontCache = scanFonts(); return fontCache; });
+  ipcMain.handle('lema:systemFonts', async () => { if (!fontCache) fontCache = scanFonts().catch((e) => { fontCache = null; logLine('fonts scan', e); return []; }); return fontCache; });
   ipcMain.handle('lema:readFont', async (_e, file) => {
     const real = path.resolve(String(file));
     const okDir = fontDirs().some((d) => real.toLowerCase().startsWith(path.resolve(d).toLowerCase() + path.sep));
@@ -150,4 +222,5 @@ app.whenReady().then(() => {
   setupUpdater();
 });
 
+app.on('before-quit', () => { app.isQuitting = true; });
 app.on('window-all-closed', () => app.quit());

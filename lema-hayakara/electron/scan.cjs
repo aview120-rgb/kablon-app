@@ -60,7 +60,10 @@ function runPs(script, args = [], timeoutMs = 60000) {
     if (process.platform !== 'win32') return resolve('ERR:WINDOWS_ONLY');
     const file = path.join(os.tmpdir(), 'lema-' + Math.random().toString(36).slice(2) + '.ps1');
     fs.writeFileSync(file, '﻿' + script, 'utf8');
-    const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file, ...args], { windowsHide: true });
+    // the full path: some computers have a broken PATH
+    const sysPs = path.join(process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const exe = fs.existsSync(sysPs) ? sysPs : 'powershell.exe';
+    const ps = spawn(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file, ...args], { windowsHide: true });
     let out = '';
     ps.stdout.on('data', (d) => (out += d.toString('utf8')));
     ps.stderr.on('data', (d) => (out += d.toString()));
