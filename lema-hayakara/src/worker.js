@@ -1,6 +1,7 @@
 // Background worker: all heavy embroidery work runs here so the screen never freezes.
 import { digitizeImage, compileDesign, centerObjects, mergeSimilarColors } from './engine/design.js';
 import { photoLines } from './engine/photo.js';
+import { portraitImage } from './engine/portrait.js';
 import { setFontLoader, textToShapes, layoutText, FONTS } from './engine/text.js';
 import { removeBackground } from './engine/ai.js';
 import { readDST, readEXP, readPES, readJEF } from './engine/formats.js';
@@ -47,6 +48,10 @@ const handlers = {
     let objects = centerObjects(d.objects);
     if (opts.maxColors) objects = mergeSimilarColors(objects, opts.maxColors);
     return { result: { ...d, objects } };
+  },
+  async portrait({ img, opts }) {
+    const d = portraitImage(img, opts);
+    return { result: { ...d, objects: centerObjects(d.objects) } };
   },
   async photo({ img, opts }) {
     const d = photoLines(img, opts);

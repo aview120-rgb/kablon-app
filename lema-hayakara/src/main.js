@@ -216,12 +216,14 @@ async function redigitize(keepColors = true) {
     const img = await getSourceImage();
     const oldColors = P.objects.filter((o) => o.fromSource).map((o) => o.color);
     let res;
-    if (s.mode === 'lines') {
+    if (s.mode === 'portrait') {
+      res = await call('portrait', { img, opts: { widthMm: s.opts.widthMm, colors: Math.min(NEEDLES, s.opts.colors || 12), detail: s.opts.detail ?? 0.6, removeBackground: s.opts.skipBg !== false } }, []);
+    } else if (s.mode === 'lines') {
       res = await call('photo', { img, opts: { widthMm: s.opts.widthMm, rowSpacing: s.opts.rowSpacing || 1.1, angle: s.opts.angle || 0, contrast: s.opts.contrast || 1.2, invert: !!s.opts.invert, color: s.opts.lineColor || '#202020' } }, []);
     } else {
       res = await call('digitize', { img, opts: { widthMm: s.opts.widthMm, colors: s.opts.colors, detail: s.opts.detail, removeBackground: s.opts.skipBg !== false, mode: s.mode === 'photo' ? 'photo' : 'logo', maxColors: NEEDLES } }, []);
     }
-    res.objects.forEach((o, i) => { o.fromSource = true; o.name = s.mode === 'lines' ? 'צילום בקווים' : 'צבע ' + (i + 1); });
+    res.objects.forEach((o, i) => { o.fromSource = true; o.name = s.mode === 'lines' ? 'צילום בקווים' : s.mode === 'portrait' ? 'דיוקן – גוון ' + (i + 1) : 'צבע ' + (i + 1); });
     // keep the position of text objects relative to the new design
     const others = P.objects.filter((o) => !o.fromSource);
     P.objects = [...res.objects, ...others];
@@ -238,7 +240,7 @@ async function runAiBackground(kind) {
   busy(true, kind === 'quality' ? 'הבינה המלאכותית מסירה את הרקע (פעמיים לדיוק)… בטלפון זה יכול לקחת עד 2 דקות' : 'הבינה המלאכותית מסירה את הרקע… (בטלפון זה יכול לקחת עד דקה)');
   try {
     const { img } = await dataUrlToImage(P.source.preview);
-    const out = await call('removeBg', { img, kind, keepDetails: P.source.mode !== 'photo' && P.source.mode !== 'lines' }, [img.data.buffer]);
+    const out = await call('removeBg', { img, kind, keepDetails: !['photo', 'lines', 'portrait'].includes(P.source.mode) }, [img.data.buffer]);
     // crop to the object so the chosen size refers to the object, not the old background
     let x0 = out.width, y0 = out.height, x1 = -1, y1 = -1;
     for (let y = 0; y < out.height; y++) for (let x = 0; x < out.width; x++) {
@@ -288,6 +290,7 @@ function imageSetupDialog(imp, photo) {
     <div class="field"><div class="label">מה יש בתמונה?</div><div class="choice" id="modeChoice">
       <button data-m="logo" class="${mode === 'logo' ? 'on' : ''}"><b>לוגו / ציור / כיתוב</b><small>צבעים ברורים וקווים חדים</small></button>
       <button data-m="photo" class="${mode === 'photo' ? 'on' : ''}"><b>צילום צבעוני</b><small>אנשים, נופים, חיות – בכמה צבעים</small></button>
+      <button data-m="portrait" class="${mode === 'portrait' ? 'on' : ''}"><b>תמונה של אדם – דיוקן</b><small>פנים ברורים: עיניים, חיוך וגווני עור</small></button>
       <button data-m="lines" class="${mode === 'lines' ? 'on' : ''}"><b>צילום בקווים – צבע אחד</b><small>מראה אומנותי של הצללה בחוט אחד</small></button>
     </div></div>
     <div class="field" id="colorsField" ${mode === 'lines' ? 'hidden' : ''}><label>מספר צבעים: <b id="colorsVal">${colors}</b></label><input type="range" id="colors" min="1" max="12" value="${colors}" /><div class="hint">עד 12 – כמספר המחטים במכונה</div></div>
@@ -301,8 +304,19 @@ function imageSetupDialog(imp, photo) {
     <div class="modal-actions"><button class="btn" id="go">המשך ✓</button><button class="btn ghost" id="cancel">ביטול</button></div>`;
   modal(html(), (el, close) => {
     const bind = () => {
-      $$('#modeChoice button', el).forEach((b) => (b.onclick = () => { mode = b.dataset.m; if (mode === 'photo' && colors < 6) colors = 8; if (mode === 'logo' && colors > 8) colors = 5; el.innerHTML = html(); bind(); }));
-      $$('#aiSeg button', el).forEach((b) => (b.onclick = () => { ai = b.dataset.a; $$('#aiSeg button', el).forEach((x) => x.classList.toggle('on', x === b)); }));
+      $$('#modeChoice button', el).forEach((b) => (b.onclick = () => {
+        mode = b.dataset.m;
+        if (mode === 'photo' && colors < 6) colors = 8;
+        if (mode === 'logo' && colors > 8) colors = 5;
+        if (mode === 'portrait') { colors = 12; ai = 'people'; if (widthCm < 12) widthCm = 12; }
+        el.innerHTML = html(); bind();
+      }));
+      $$('#aiSeg button', el).forEach((b) => (b.onclick = () => {
+        ai = b.dataset.a;
+        // a photo of a person: the portrait mode reads faces much better
+        if (ai === 'people' && mode === 'photo') { mode = 'portrait'; colors = 12; if (widthCm < 12) widthCm = 12; el.innerHTML = html(); bind(); toast('עברנו ל"תמונה של אדם – דיוקן" – כך הפנים יוצאות ברורות', 3500); return; }
+        $$('#aiSeg button', el).forEach((x) => x.classList.toggle('on', x === b));
+      }));
       $('#colors', el).oninput = (e) => { colors = +e.target.value; $('#colorsVal', el).textContent = colors; };
       $('#widthCm', el).oninput = (e) => { widthCm = Math.max(0.5, +e.target.value || 10); $('#hInfo', el).textContent = `גובה: ${(widthCm * aspect).toFixed(1)} ס״מ`; };
       $('#cancel', el).onclick = () => { close(); if (!P || !P.objects.length) show('home'); };
@@ -310,8 +324,8 @@ function imageSetupDialog(imp, photo) {
         close();
         P = newProject(imp.name || 'עיצוב חדש');
         $('#projName').value = P.name;
-        P.source = { kind: 'image', preview: imp.preview, mode, opts: { colors, widthMm: widthCm * 10, detail: 0.5, skipBg: true } };
-        if (mode === 'photo' || mode === 'lines') P.settings.hoop = widthCm > 15 ? 'r210' : 'r150';
+        P.source = { kind: 'image', preview: imp.preview, mode, opts: { colors, widthMm: widthCm * 10, detail: mode === 'portrait' ? 0.6 : 0.5, skipBg: true } };
+        if (mode === 'photo' || mode === 'lines' || mode === 'portrait') P.settings.hoop = Math.max(widthCm, widthCm * aspect) > 14 ? 'r210' : 'r150';
         selectTab('size');
         show('editor');
         if (ai !== 'none') await runAiBackground(ai);
@@ -980,7 +994,7 @@ function panelImage(el) {
   el.innerHTML = `
     <img class="preview-img" src="${s.aiImage || s.preview}" alt="" />
     <div class="field" style="margin-top:10px"><div class="label">סוג המרה</div><div class="seg" id="md">
-      <button data-m="logo" class="${s.mode === 'logo' ? 'on' : ''}">לוגו</button><button data-m="photo" class="${s.mode === 'photo' ? 'on' : ''}">צילום צבעוני</button><button data-m="lines" class="${s.mode === 'lines' ? 'on' : ''}">צילום בקווים</button></div></div>
+      <button data-m="logo" class="${s.mode === 'logo' ? 'on' : ''}">לוגו</button><button data-m="photo" class="${s.mode === 'photo' ? 'on' : ''}">צילום צבעוני</button><button data-m="portrait" class="${s.mode === 'portrait' ? 'on' : ''}">דיוקן</button><button data-m="lines" class="${s.mode === 'lines' ? 'on' : ''}">צילום בקווים</button></div></div>
     ${s.mode !== 'lines' ? `
     <div class="field"><label>מספר צבעים: <b id="cv">${o.colors}</b></label><input type="range" id="cc" min="1" max="12" value="${o.colors}" /></div>
     <div class="field"><label>רמת פרטים: <b id="dtv">${Math.round(o.detail * 100)}%</b></label><input type="range" id="dt" min="0" max="1" step="0.05" value="${o.detail}" /><div class="hint">פחות פרטים = רקמה נקייה ומהירה יותר</div></div>
@@ -996,7 +1010,7 @@ function panelImage(el) {
     <button class="btn secondary wide" id="cleanup" style="margin-bottom:10px">✏️ מחק / החזר חלקים בתמונה</button>
     <button class="btn wide" id="apply">🔄 המר מחדש</button>
     <div class="hint" style="margin-top:8px">המרה מחדש מחליפה את חלקי התמונה (הטקסטים נשארים). שינויי צבע ידניים יתאפסו.</div>`;
-  $$('#md button', el).forEach((b) => (b.onclick = () => { s.mode = b.dataset.m; if (s.mode === 'photo' && o.colors < 6) o.colors = 8; renderPanel(); }));
+  $$('#md button', el).forEach((b) => (b.onclick = () => { s.mode = b.dataset.m; if (s.mode === 'photo' && o.colors < 6) o.colors = 8; if (s.mode === 'portrait') { o.colors = 12; o.detail = Math.max(o.detail || 0, 0.6); } renderPanel(); }));
   const bindRange = (id, key, lab, fmt) => { const r = $('#' + id, el); if (!r) return; r.oninput = () => { o[key] = +r.value; $('#' + lab, el).textContent = fmt(+r.value); }; };
   bindRange('cc', 'colors', 'cv', (v) => v);
   bindRange('dt', 'detail', 'dtv', (v) => Math.round(v * 100) + '%');

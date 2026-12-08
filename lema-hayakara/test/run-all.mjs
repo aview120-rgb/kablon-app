@@ -13,6 +13,7 @@ import { LIBRARY, libraryShapes, outlineBand } from '../src/engine/library.js';
 import { makeBackground } from '../src/engine/background.js';
 import { satinShape } from '../src/engine/satin.js';
 import { rasterizeRings } from '../src/engine/vector.js';
+import { portraitImage } from '../src/engine/portrait.js';
 const OUT = fileURLToPath(new URL('./out/', import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
 setFontLoader(async (f) => fs.readFileSync(new URL('../public/fonts/' + f, import.meta.url)));
@@ -193,6 +194,35 @@ await test('logo with thin gold text on white keeps every letter in one colour',
   const letters = t.shapes.length;
   const got = d.objects[0].shapes.length;
   assert.ok(got >= letters - 1, `letters kept: ${got} of ${letters}`);
+});
+
+await test('portrait: a shaded face keeps its dark eyes, skin tones, ≤12 colours, no long stitches', () => {
+  // synthetic portrait: grey backdrop, a shaded skin oval, two dark eyes and a mouth
+  const W = 360, H = 440;
+  const img = makeImage(W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const o = (y * W + x) * 4;
+    let c = [205, 200, 196];
+    const fx = (x - 180) / 120, fy = (y - 210) / 160;
+    if (fx * fx + fy * fy < 1) {
+      const shade = 0.75 + 0.25 * (1 - (x / W)); // light from the left
+      c = [232 * shade, 184 * shade, 150 * shade];
+      for (const ex of [135, 225]) if (((x - ex) / 18) ** 2 + ((y - 180) / 10) ** 2 < 1) c = [40, 30, 28];
+      if (((x - 180) / 45) ** 2 + ((y - 290) / 9) ** 2 < 1) c = [150, 60, 60];
+    }
+    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+  }
+  const t = Date.now();
+  const d = portraitImage(img, { widthMm: 80 });
+  const ms = Date.now() - t;
+  assert.ok(ms < 8000, 'took ' + ms + 'ms');
+  assert.ok(d.objects.length >= 3 && d.objects.length <= 12, 'colours ' + d.objects.length);
+  const lab = (hex) => { const v = parseInt(hex.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
+  assert.ok(d.objects.some((o) => Math.max(...lab(o.color)) < 90), 'a dark tone for the eyes');
+  // the plain backdrop is not sewn
+  assert.ok(!d.objects.some((o) => { const [r, g, b] = lab(o.color); return Math.abs(r - 205) < 12 && Math.abs(g - 200) < 12 && Math.abs(b - 196) < 12; }), 'backdrop left out');
+  const c = compileDesign(centerObjects(d.objects));
+  assert.ok(designStats(c).longest <= 7.05, 'longest ' + designStats(c).longest);
 });
 
 console.log(`\n${passed} tests passed`);

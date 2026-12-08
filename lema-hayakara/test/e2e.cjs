@@ -9,7 +9,7 @@ require('fs').mkdirSync(out, { recursive: true });
   const errors = [];
   p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
-  await p.goto('http://localhost:4173/');
+  await p.goto('http://localhost:' + (process.env.PORT || 4173) + '/');
   await p.waitForSelector('.big');
   await p.screenshot({ path: out + '/01-home.png' });
   // ---- logo flow
