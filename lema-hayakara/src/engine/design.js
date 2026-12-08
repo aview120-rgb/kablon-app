@@ -458,6 +458,29 @@ export const FABRICS = {
   fleece: { label: 'פליז / צמר', fillSpacing: 0.4, pullComp: 0.3, underlay: true },
 };
 
+// ---- memory of earlier work: when only one thing changes (a text is added, a colour changes, undo…)
+// the stitches of everything else are taken from here instead of being calculated again.
+const CACHE_MAX = 6000;
+const stitchCache = new Map();
+const bandCache = new Map();
+function remember(map, key, val) {
+  if (map.size >= CACHE_MAX) map.delete(map.keys().next().value);
+  map.set(key, val);
+  return val;
+}
+function hashShapes(shapes) {
+  let h = 2166136261 >>> 0;
+  const mix = (v) => { h ^= v & 0xffff; h = Math.imul(h, 16777619) >>> 0; h ^= (v >>> 16) & 0xffff; h = Math.imul(h, 16777619) >>> 0; };
+  for (const sh of shapes) {
+    for (const r of [sh.outer, ...(sh.holes || [])]) {
+      mix(r.length);
+      for (const q of r) { mix(Math.round(q.x * 1000) | 0); mix(Math.round(q.y * 1000) | 0); }
+    }
+    mix(Math.round((sh.width || 0) * 1000));
+  }
+  return h.toString(36) + ':' + shapes.length;
+}
+
 /**
  * Compile objects into colour blocks of stitches (mm).
  * Returns { blocks: [{color, objectIds, points:[{x,y,j,t}]}] }
@@ -477,9 +500,11 @@ export function compileDesign(objects, settings = {}) {
     if (obj.applique && obj.shapes && obj.shapes.length) {
       const bw = obj.applique.width || 3;
       expanded.push({ ...obj, id: obj.id + '_place', name: 'אפליקציה 1: קו מיקום – הניחו את הבד', applique: null, forceNewBlock: true, stitch: { kind: 'run', bean: false } });
-      const tack = insetShapes(obj.shapes, Math.min(0.8, bw * 0.25));
+      const hk = hashShapes(obj.shapes) + '|' + bw;
+      const tack = bandCache.get('t' + hk) || remember(bandCache, 't' + hk, insetShapes(obj.shapes, Math.min(0.8, bw * 0.25)));
+      const cover = bandCache.get('c' + hk) || remember(bandCache, 'c' + hk, outlineBand(obj.shapes, bw, 0.62));
       expanded.push({ ...obj, id: obj.id + '_tack', name: 'אפליקציה 2: תפר הצמדה – אחר כך גזרו את עודפי הבד', shapes: tack.length ? tack : obj.shapes, applique: null, forceNewBlock: true, stitch: { kind: 'run', bean: true } });
-      expanded.push({ ...obj, id: obj.id + '_cover', name: 'אפליקציה 3: כיסוי סאטן', shapes: outlineBand(obj.shapes, bw, 0.62), applique: null, forceNewBlock: true, stitch: { kind: 'satin' } });
+      expanded.push({ ...obj, id: obj.id + '_cover', name: 'אפליקציה 3: כיסוי סאטן', shapes: cover, applique: null, forceNewBlock: true, stitch: { kind: 'satin' } });
     } else expanded.push(obj);
   }
   for (const obj of expanded) {
@@ -501,7 +526,10 @@ export function compileDesign(objects, settings = {}) {
           if (d < bd) { bd = d; bi = i; }
         }
         const sh = left.splice(bi, 1)[0];
-        const sp = stitchShape(sh, { ...o, width: sh.width ?? undefined }, pos);
+        const so = { ...o, width: sh.width ?? undefined };
+        const key = hashShapes([sh]) + '|' + JSON.stringify(so) + '|' + (pos ? Math.round(pos.x * 100) + ',' + Math.round(pos.y * 100) : '-');
+        const hit = stitchCache.get(key);
+        const sp = hit ? hit.slice() : remember(stitchCache, key, stitchShape(sh, so, pos)).slice();
         if (!sp.length) continue;
         if (pts.length || pos) sp[0] = { ...sp[0], j: true, t: pos ? dist(pos, sp[0]) > o.trimDistance : false };
         if (pts.length && pos && dist(pos, sp[0]) <= 1.2) sp[0] = { x: sp[0].x, y: sp[0].y };
