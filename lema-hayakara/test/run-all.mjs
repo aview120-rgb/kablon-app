@@ -3,6 +3,7 @@ import fs from 'fs';
 import assert from 'assert/strict';
 import { fileURLToPath } from 'url';
 import { makeImage } from '../src/engine/raster.js';
+import { lineArt, isLineDrawing } from '../src/engine/lineart.js';
 import { digitizeImage, compileDesign, toPattern, designStats, centerObjects, patternToObjects, mergeSimilarColors, transformObjects, designBounds } from '../src/engine/design.js';
 import { writeDST, writePES, writeJEF, writeEXP, readDST, readEXP, STITCH, COLOR, JUMP } from '../src/engine/formats.js';
 import { setFontLoader, textToShapes } from '../src/engine/text.js';
@@ -193,6 +194,31 @@ await test('logo with thin gold text on white keeps every letter in one colour',
   const letters = t.shapes.length;
   const got = d.objects[0].shapes.length;
   assert.ok(got >= letters - 1, `letters kept: ${got} of ${letters}`);
+});
+
+await test('line drawing: only the black lines, one continuous route, page junk removed', () => {
+  // a fax-like page: a house drawn with 2px black lines + a "header" text strip at the top edge
+  const W = 600, H = 800, img = makeImage(W, H);
+  img.data.fill(255);
+  const ink = (x, y) => { if (x < 0 || y < 0 || x >= W || y >= H) return; const i = (y * W + x) * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = 0; };
+  const line = (x0, y0, x1, y1) => { const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0)); for (let k = 0; k <= n; k++) { const x = Math.round(x0 + ((x1 - x0) * k) / n), y = Math.round(y0 + ((y1 - y0) * k) / n); ink(x, y); ink(x + 1, y); ink(x, y + 1); } };
+  const rect = (x0, y0, x1, y1) => { line(x0, y0, x1, y0); line(x1, y0, x1, y1); line(x1, y1, x0, y1); line(x0, y1, x0, y0); };
+  rect(100, 300, 500, 700); line(100, 300, 300, 150); line(300, 150, 500, 300); rect(250, 520, 350, 700); rect(150, 380, 230, 460); rect(370, 380, 450, 460);
+  for (let k = 0; k < 6; k++) { line(120 + k * 60, 330, 120 + k * 60, 360); } // a row of small marks
+  for (let x = 20; x < 200; x += 14) rect(x, 8, x + 8, 20); // fax header near the top edge
+  assert.ok(isLineDrawing(img), 'detected as a line drawing');
+  const r = lineArt(img, { widthMm: 120 });
+  const lines = r.objects.find((o) => o.lineArt);
+  assert.ok(lines && lines.points.length > 200, 'stitches made');
+  assert.ok(r.objects.every((o) => o.color === '#000000'), 'black only – white is never stitched');
+  assert.ok(r.heightMm > 160 && r.heightMm < 169, 'header removed and page cropped to the drawing (height ' + r.heightMm.toFixed(1) + ')');
+  assert.ok(r.stats.trims <= 8, 'few trims: ' + r.stats.trims);
+  const c = compileDesign(r.objects);
+  assert.equal(c.blocks.length, 1);
+  assert.ok(designStats(c).longest < 7.1);
+  // rotated a quarter turn: width and height swap
+  const q = lineArt(img, { widthMm: 120, rotate: 90 });
+  assert.ok(q.heightMm < 100 && q.heightMm > 80, 'rotated (height ' + q.heightMm.toFixed(1) + ')');
 });
 
 console.log(`\n${passed} tests passed`);

@@ -8,7 +8,7 @@ import { rasterizeRings, shapesFromMask } from './vector.js';
 import { distanceTransform } from './raster.js';
 
 // Zhang–Suen thinning (in place on a copy). Returns Uint8Array skeleton.
-function thin(mask, w, h) {
+export function thin(mask, w, h) {
   const img = Uint8Array.from(mask);
   const del = [];
   let changed = true;
@@ -43,7 +43,7 @@ const N8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]
 
 // Split the skeleton into branches (pixel paths) between end/junction points.
 // Node detection uses the crossing number so diagonal staircases are not junctions.
-function branches(skel, w, h) {
+export function branches(skel, w, h) {
   const on = (x, y) => x >= 0 && y >= 0 && x < w && y < h && skel[y * w + x] === 1;
   const ring = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
   const cn = new Uint8Array(w * h);

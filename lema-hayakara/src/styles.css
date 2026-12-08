@@ -209,3 +209,6 @@ details.more summary { cursor: pointer; font-weight: 600; color: var(--brand); p
 .sys-font small { color: var(--muted); }
 ol.steps { padding-inline-start: 22px; margin: 8px 0; line-height: 1.55; }
 ol.steps li { margin-bottom: 10px; }
+
+.rot-wrap { display: flex; justify-content: center; overflow: hidden; }
+.rot-wrap .preview-img { transition: transform 0.2s; }

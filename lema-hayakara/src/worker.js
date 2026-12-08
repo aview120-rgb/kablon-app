@@ -1,6 +1,7 @@
 // Background worker: all heavy embroidery work runs here so the screen never freezes.
 import { digitizeImage, compileDesign, centerObjects, mergeSimilarColors } from './engine/design.js';
 import { photoLines } from './engine/photo.js';
+import { lineArt } from './engine/lineart.js';
 import { setFontLoader, textToShapes, layoutText, FONTS } from './engine/text.js';
 import { removeBackground } from './engine/ai.js';
 import { readDST, readEXP, readPES, readJEF } from './engine/formats.js';
@@ -59,6 +60,10 @@ const handlers = {
   },
   async layout({ text, opts }) {
     return { result: await layoutText(text, opts) };
+  },
+  async lineart({ img, opts }) {
+    const d = lineArt(img, opts);
+    return { result: { ...d, objects: centerObjects(d.objects) } };
   },
   async text({ text, opts }) {
     const r = await textToShapes(text, opts);

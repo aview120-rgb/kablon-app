@@ -11,6 +11,7 @@ import { saveProject, getProject, listProjects, deleteProject } from './app/stor
 import { transformObjects, mergeSimilarColors, designBounds, FABRICS, toPattern, newId } from './engine/design.js';
 import { FORMATS } from './engine/formats.js';
 import { FONTS, FONT_CATS } from './engine/text.js';
+import { isLineDrawing } from './engine/lineart.js';
 import { listUserFonts, addUserFont } from './app/userfonts.js';
 import { pointInShape } from './engine/geom.js';
 import { LIBRARY, librarySvgPath } from './engine/library.js';
@@ -179,7 +180,7 @@ async function scaleDesign(k) {
     return o;
   });
   void cx; void cy;
-  if (P.source && P.source.mode === 'lines') {
+  if (P.source && (P.source.mode === 'lines' || P.source.mode === 'lineart')) {
     P.source.opts.widthMm *= k;
     await redigitize(false);
     return;
@@ -208,6 +209,15 @@ async function getSourceImage() {
   return img;
 }
 
+// a very dense line drawing for its size: say so, and suggest a size that will come out clean
+function lineArtAdvice(stats, widthMm) {
+  if (!stats) return;
+  if (stats.density > 3.2) {
+    const better = Math.min(40, Math.ceil(((widthMm / 10) * Math.sqrt(stats.density / 2.6)) / 2) * 2);
+    toast(`הציור צפוף מאוד בגודל הזה – פרטים קטנים התאחדו. לתוצאה נקייה יותר מומלץ רוחב של ${better} ס״מ לפחות.`, 6500);
+  }
+}
+
 async function redigitize(keepColors = true) {
   if (!P.source) return;
   busy(true, 'ממיר את התמונה לרקמה…');
@@ -216,12 +226,15 @@ async function redigitize(keepColors = true) {
     const img = await getSourceImage();
     const oldColors = P.objects.filter((o) => o.fromSource).map((o) => o.color);
     let res;
-    if (s.mode === 'lines') {
+    if (s.mode === 'lineart') {
+      res = await call('lineart', { img, opts: { widthMm: s.opts.widthMm, rotate: s.opts.rotate || 0, style: s.opts.lineStyle || 'bold', detail: s.opts.lineDetail || 0.6, color: s.opts.lineColor || '#000000' } }, []);
+      lineArtAdvice(res.stats, s.opts.widthMm);
+    } else if (s.mode === 'lines') {
       res = await call('photo', { img, opts: { widthMm: s.opts.widthMm, rowSpacing: s.opts.rowSpacing || 1.1, angle: s.opts.angle || 0, contrast: s.opts.contrast || 1.2, invert: !!s.opts.invert, color: s.opts.lineColor || '#202020' } }, []);
     } else {
       res = await call('digitize', { img, opts: { widthMm: s.opts.widthMm, colors: s.opts.colors, detail: s.opts.detail, removeBackground: s.opts.skipBg !== false, mode: s.mode === 'photo' ? 'photo' : 'logo', maxColors: NEEDLES } }, []);
     }
-    res.objects.forEach((o, i) => { o.fromSource = true; o.name = s.mode === 'lines' ? 'צילום בקווים' : 'צבע ' + (i + 1); });
+    res.objects.forEach((o, i) => { o.fromSource = true; o.name = s.mode === 'lines' ? 'צילום בקווים' : s.mode === 'lineart' ? o.name : 'צבע ' + (i + 1); });
     // keep the position of text objects relative to the new design
     const others = P.objects.filter((o) => !o.fromSource);
     P.objects = [...res.objects, ...others];
@@ -277,22 +290,30 @@ async function startImage(photo = false) {
 }
 
 function imageSetupDialog(imp, photo) {
-  let mode = photo ? 'photo' : 'logo';
+  const drawing = !photo && isLineDrawing(imp.img);
+  let mode = photo ? 'photo' : drawing ? 'lineart' : 'logo';
   let colors = photo ? 8 : 5;
-  let widthCm = 10;
+  let widthCm = drawing ? 20 : 10;
   let ai = photo ? 'quality' : 'none';
-  const aspect = imp.img.height / imp.img.width;
+  let rotate = 0, lineStyle = 'bold';
+  const aspectOf = () => (rotate % 180 ? imp.img.width / imp.img.height : imp.img.height / imp.img.width);
+  let aspect = aspectOf();
   const html = () => `
     <h2>${photo ? 'תמונת צילום' : 'תמונה / לוגו'}</h2>
-    <img class="preview-img" src="${imp.preview}" alt="" />
+    <div class="rot-wrap"><img class="preview-img" src="${imp.preview}" alt="" style="transform:rotate(${rotate}deg)" /></div>
     <div class="field"><div class="label">מה יש בתמונה?</div><div class="choice" id="modeChoice">
+      <button data-m="lineart" class="${mode === 'lineart' ? 'on' : ''}"><b>ציור קווים – שחור בלבד</b><small>פקס, סריקה, דף צביעה – רק הקווים נרקמים, הלבן לא</small></button>
       <button data-m="logo" class="${mode === 'logo' ? 'on' : ''}"><b>לוגו / ציור / כיתוב</b><small>צבעים ברורים וקווים חדים</small></button>
       <button data-m="photo" class="${mode === 'photo' ? 'on' : ''}"><b>צילום צבעוני</b><small>אנשים, נופים, חיות – בכמה צבעים</small></button>
       <button data-m="lines" class="${mode === 'lines' ? 'on' : ''}"><b>צילום בקווים – צבע אחד</b><small>מראה אומנותי של הצללה בחוט אחד</small></button>
     </div></div>
-    <div class="field" id="colorsField" ${mode === 'lines' ? 'hidden' : ''}><label>מספר צבעים: <b id="colorsVal">${colors}</b></label><input type="range" id="colors" min="1" max="12" value="${colors}" /><div class="hint">עד 12 – כמספר המחטים במכונה</div></div>
+    ${mode === 'lineart' ? `
+    <div class="field"><div class="label">סיבוב הדף</div><div class="row"><button class="btn secondary" id="rotL">↺ סיבוב שמאלה</button><button class="btn secondary" id="rotR">↻ סיבוב ימינה</button></div></div>
+    <div class="field"><div class="label">עובי הקו</div><div class="seg" id="lsSeg"><button data-s="thin" class="${lineStyle === 'thin' ? 'on' : ''}">דק</button><button data-s="bold" class="${lineStyle === 'bold' ? 'on' : ''}">מודגש (מומלץ)</button><button data-s="satin" class="${lineStyle === 'satin' ? 'on' : ''}">רחב – סאטן</button></div>
+      <div class="hint">המחט עוברת לאורך הקווים ברצף, כמעט בלי קפיצות. לציור מפורט מומלץ רוחב של 20 ס״מ ומעלה.</div></div>` : ''}
+    <div class="field" id="colorsField" ${mode === 'lines' || mode === 'lineart' ? 'hidden' : ''}><label>מספר צבעים: <b id="colorsVal">${colors}</b></label><input type="range" id="colors" min="1" max="12" value="${colors}" /><div class="hint">עד 12 – כמספר המחטים במכונה</div></div>
     <div class="field"><label>רוחב הרקמה (ס״מ)</label><input type="number" id="widthCm" min="1" max="35" step="0.5" value="${widthCm}" /><div class="hint" id="hInfo">גובה: ${(widthCm * aspect).toFixed(1)} ס״מ</div></div>
-    <div class="field"><div class="label">הסרת רקע בבינה מלאכותית</div><div class="seg" id="aiSeg">
+    <div class="field" ${mode === 'lineart' ? 'hidden' : ''}><div class="label">הסרת רקע בבינה מלאכותית</div><div class="seg" id="aiSeg">
       <button data-a="none" class="${ai === 'none' ? 'on' : ''}">בלי</button>
       <button data-a="fast" class="${ai === 'fast' ? 'on' : ''}">מהיר</button>
       <button data-a="quality" class="${ai === 'quality' ? 'on' : ''}">הכי מדויק</button>
@@ -301,21 +322,33 @@ function imageSetupDialog(imp, photo) {
     <div class="modal-actions"><button class="btn" id="go">המשך ✓</button><button class="btn ghost" id="cancel">ביטול</button></div>`;
   modal(html(), (el, close) => {
     const bind = () => {
-      $$('#modeChoice button', el).forEach((b) => (b.onclick = () => { mode = b.dataset.m; if (mode === 'photo' && colors < 6) colors = 8; if (mode === 'logo' && colors > 8) colors = 5; el.innerHTML = html(); bind(); }));
+      $$('#modeChoice button', el).forEach((b) => (b.onclick = () => { mode = b.dataset.m; if (mode === 'photo' && colors < 6) colors = 8; if (mode === 'logo' && colors > 8) colors = 5; if (mode === 'lineart' && widthCm < 15) widthCm = 20; el.innerHTML = html(); bind(); }));
       $$('#aiSeg button', el).forEach((b) => (b.onclick = () => { ai = b.dataset.a; $$('#aiSeg button', el).forEach((x) => x.classList.toggle('on', x === b)); }));
       $('#colors', el).oninput = (e) => { colors = +e.target.value; $('#colorsVal', el).textContent = colors; };
+      const rot = (d) => { rotate = (rotate + d + 360) % 360; aspect = aspectOf(); el.innerHTML = html(); bind(); };
+      if ($('#rotL', el)) $('#rotL', el).onclick = () => rot(-90);
+      if ($('#rotR', el)) $('#rotR', el).onclick = () => rot(90);
+      $$('#lsSeg button', el).forEach((b) => (b.onclick = () => { lineStyle = b.dataset.s; $$('#lsSeg button', el).forEach((x) => x.classList.toggle('on', x === b)); }));
       $('#widthCm', el).oninput = (e) => { widthCm = Math.max(0.5, +e.target.value || 10); $('#hInfo', el).textContent = `גובה: ${(widthCm * aspect).toFixed(1)} ס״מ`; };
       $('#cancel', el).onclick = () => { close(); if (!P || !P.objects.length) show('home'); };
       $('#go', el).onclick = async () => {
         close();
         P = newProject(imp.name || 'עיצוב חדש');
         $('#projName').value = P.name;
-        P.source = { kind: 'image', preview: imp.preview, mode, opts: { colors, widthMm: widthCm * 10, detail: 0.5, skipBg: true } };
-        if (mode === 'photo' || mode === 'lines') P.settings.hoop = widthCm > 15 ? 'r210' : 'r150';
+        P.source = { kind: 'image', preview: imp.preview, mode, opts: { colors, widthMm: widthCm * 10, detail: 0.5, skipBg: true, rotate, lineStyle, lineColor: mode === 'lineart' ? '#000000' : undefined } };
+        if (mode === 'photo' || mode === 'lines' || mode === 'lineart') P.settings.hoop = widthCm > 15 ? 'r210' : 'r150';
+        if (mode === 'lineart') ai = 'none';
         selectTab('size');
         show('editor');
         if (ai !== 'none') await runAiBackground(ai);
         await redigitize();
+        if (mode === 'lineart' && compiled) {
+          // a big drawing: choose the smallest hoop it fits in, and show all of it
+          const b = compiledBounds(compiled);
+          const best = HOOPS.find((hp) => !hp.custom && !hp.cap && hp.w - 10 >= b.w && hp.h - 10 >= b.h && (hp.shape === 'rect' || Math.hypot(b.w, b.h) <= hp.w - 10));
+          if (best && best.id !== P.settings.hoop) { P.settings.hoop = best.id; await runCompile(); }
+          requestAnimationFrame(() => preview.fit());
+        }
       };
     };
     bind();
@@ -980,8 +1013,12 @@ function panelImage(el) {
   el.innerHTML = `
     <img class="preview-img" src="${s.aiImage || s.preview}" alt="" />
     <div class="field" style="margin-top:10px"><div class="label">סוג המרה</div><div class="seg" id="md">
-      <button data-m="logo" class="${s.mode === 'logo' ? 'on' : ''}">לוגו</button><button data-m="photo" class="${s.mode === 'photo' ? 'on' : ''}">צילום צבעוני</button><button data-m="lines" class="${s.mode === 'lines' ? 'on' : ''}">צילום בקווים</button></div></div>
-    ${s.mode !== 'lines' ? `
+      <button data-m="lineart" class="${s.mode === 'lineart' ? 'on' : ''}">ציור קווים</button><button data-m="logo" class="${s.mode === 'logo' ? 'on' : ''}">לוגו</button><button data-m="photo" class="${s.mode === 'photo' ? 'on' : ''}">צילום צבעוני</button><button data-m="lines" class="${s.mode === 'lines' ? 'on' : ''}">צילום בקווים</button></div></div>
+    ${s.mode === 'lineart' ? `
+    <div class="field"><div class="label">סיבוב הדף</div><div class="row"><button class="btn secondary" id="laRotL">↺ שמאלה</button><button class="btn secondary" id="laRotR">↻ ימינה</button></div></div>
+    <div class="field"><div class="label">עובי הקו</div><div class="seg" id="laStyle">${[['thin', 'דק'], ['bold', 'מודגש'], ['satin', 'רחב – סאטן']].map(([v, l]) => `<button data-v="${v}" class="${(o.lineStyle || 'bold') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <div class="field"><div class="label">פרטים קטנים</div><div class="seg" id="laDet">${[[0.9, 'פחות – נקי'], [0.6, 'רגיל'], [0.45, 'יותר פרטים']].map(([v, l]) => `<button data-v="${v}" class="${Math.abs((o.lineDetail || 0.6) - v) < 0.01 ? 'on' : ''}">${l}</button>`).join('')}</div><div class="hint">קווים שקרובים יותר מזה מתאחדים לקו אחד (המכונה לא יכולה להפריד ביניהם).</div></div>
+    <div class="field"><label>צבע החוט</label><span class="swatch" style="background:${o.lineColor || '#000000'}"><input type="color" id="laCol" value="${o.lineColor || '#000000'}" /></span></div>` : s.mode !== 'lines' ? `
     <div class="field"><label>מספר צבעים: <b id="cv">${o.colors}</b></label><input type="range" id="cc" min="1" max="12" value="${o.colors}" /></div>
     <div class="field"><label>רמת פרטים: <b id="dtv">${Math.round(o.detail * 100)}%</b></label><input type="range" id="dt" min="0" max="1" step="0.05" value="${o.detail}" /><div class="hint">פחות פרטים = רקמה נקייה ומהירה יותר</div></div>
     <div class="field"><label class="switch">לא לרקום את צבע הרקע<input type="checkbox" id="sb" ${o.skipBg !== false ? 'checked' : ''} /></label></div>` : `
@@ -1011,6 +1048,14 @@ function panelImage(el) {
   $('#aim', el).onclick = async () => { await runAiBackground('people'); await redigitize(); };
   if ($('#aio', el)) $('#aio', el).onclick = async () => { s.aiImage = null; s.aiCrop = null; o.ai = null; await redigitize(); };
   $('#apply', el).onclick = () => redigitize();
+  if (s.mode === 'lineart') {
+    const again = () => { renderPanel(); redigitize(); };
+    $('#laRotL', el).onclick = () => { o.rotate = ((o.rotate || 0) + 270) % 360; again(); };
+    $('#laRotR', el).onclick = () => { o.rotate = ((o.rotate || 0) + 90) % 360; again(); };
+    $$('#laStyle button', el).forEach((b) => (b.onclick = () => { o.lineStyle = b.dataset.v; again(); }));
+    $$('#laDet button', el).forEach((b) => (b.onclick = () => { o.lineDetail = +b.dataset.v; again(); }));
+    $('#laCol', el).onchange = (e) => { o.lineColor = e.target.value; again(); };
+  }
   $('#cleanup', el).onclick = () => imageCleanupDialog();
 }
 

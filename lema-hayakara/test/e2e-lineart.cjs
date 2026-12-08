@@ -1,0 +1,45 @@
+// Line drawing from a fax PDF: detected, rotated, only black lines stitched, saved as DST.
+const { chromium } = require('playwright');
+const fs = require('fs');
+const pdf = process.argv[2];
+const out = process.argv[3] || '/tmp/claude-0/shots-lineart';
+const port = process.argv[4] || '4173';
+fs.mkdirSync(out, { recursive: true });
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 412, height: 860 }, acceptDownloads: true });
+  const p = await ctx.newPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await p.goto(`http://localhost:${port}/`);
+  await p.waitForSelector('.big');
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('[data-start=image]')]);
+  await fc.setFiles(pdf);
+  await p.waitForSelector('#go', { timeout: 30000 });
+  const pre = await p.$eval('#modeChoice .on', (x) => x.dataset.m);
+  console.log('preselected mode', pre);
+  if (pre !== 'lineart') throw new Error('line drawing not detected');
+  await p.click('#rotR');
+  await p.waitForTimeout(300);
+  await p.screenshot({ path: out + '/l1-setup.png' });
+  const t = Date.now();
+  await p.click('#go');
+  await p.waitForFunction(() => window.__lema.compiled && window.__lema.compiled.blocks.length > 0, null, { timeout: 120000 });
+  console.log('converted in', Date.now() - t, 'ms');
+  await p.waitForTimeout(800);
+  const st = await p.evaluate(() => ({ blocks: window.__lema.compiled.blocks.map((b) => b.color), objects: window.__lema.project.objects.map((o) => o.name), warnings: window.__lema.warnings.map((w) => w.text) }));
+  console.log(JSON.stringify(st));
+  if (st.blocks.some((c) => c.toLowerCase() !== '#000000')) throw new Error('non-black stitched');
+  await p.screenshot({ path: out + '/l2-editor.png' });
+  // image tab: change line style to satin
+  await p.click('[data-tab=image]');
+  await p.click('#laStyle [data-v=satin]');
+  await p.waitForTimeout(500);
+  await p.waitForFunction(() => !document.querySelector('#busy') || document.querySelector('#busy').hidden, null, { timeout: 120000 });
+  await p.waitForTimeout(1500);
+  await p.screenshot({ path: out + '/l3-satin.png' });
+  console.log('errors', errors);
+  await b.close();
+  if (errors.length) process.exit(1);
+})().catch((e) => { console.error(e); process.exit(1); });
