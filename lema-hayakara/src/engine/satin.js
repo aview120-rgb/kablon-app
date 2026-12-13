@@ -151,8 +151,12 @@ function resample(pts, step, closed) {
 export function satinShape(shape, o) {
   const width = shape.width || 3;
   const res = Math.max(0.035, Math.min(0.09, width / 26));
-  const rings = [shape.outer, ...shape.holes];
-  const { mask, w, h, ox, oy } = rasterizeRings(rings, res, 3, 'evenodd');
+  // nonzero with holes wound against the outline: an outline that touches or overlaps itself (a ball at
+  // the end of a curl, e.g. the top of a 3) stays filled instead of turning into a hole
+  const sArea = (r) => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p.x * q.y - q.x * p.y; } return a; };
+  const outerSign = Math.sign(sArea(shape.outer)) || 1;
+  const rings = [shape.outer, ...shape.holes.map((hr) => (Math.sign(sArea(hr)) === outerSign ? hr.slice().reverse() : hr))];
+  const { mask, w, h, ox, oy } = rasterizeRings(rings, res, 3, 'nonzero');
   let count = 0;
   for (let i = 0; i < mask.length; i++) count += mask[i];
   if (count < 12) return null;
@@ -353,8 +357,12 @@ export function centerlines(shape) {
 export function columnShape(shape, o) {
   const width = shape.width || 3;
   const res = Math.max(0.035, Math.min(0.09, width / 26));
-  const rings = [shape.outer, ...shape.holes];
-  const { mask, w, h, ox, oy } = rasterizeRings(rings, res, 3, 'evenodd');
+  // nonzero with holes wound against the outline: an outline that touches or overlaps itself (a ball at
+  // the end of a curl, e.g. the top of a 3) stays filled instead of turning into a hole
+  const sArea = (r) => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p.x * q.y - q.x * p.y; } return a; };
+  const outerSign = Math.sign(sArea(shape.outer)) || 1;
+  const rings = [shape.outer, ...shape.holes.map((hr) => (Math.sign(sArea(hr)) === outerSign ? hr.slice().reverse() : hr))];
+  const { mask, w, h, ox, oy } = rasterizeRings(rings, res, 3, 'nonzero');
   let count = 0;
   for (let i = 0; i < mask.length; i++) count += mask[i];
   if (count < 12) return null;
@@ -472,6 +480,22 @@ export function columnShape(shape, o) {
       for (let x = x0; x <= x1; x++) cov[y * w + x] = 1;
     }
   };
+  const paintZig = (zig) => {
+      const rr = Math.max(1, (sp * 1.3) / res), r2 = rr * rr, R0 = Math.ceil(rr);
+      for (let q = 1; q < zig.length; q++) {
+        const a = zig[q - 1], b = zig[q];
+        const ax = (a.x - ox) / res, ay = (a.y - oy) / res, bx = (b.x - ox) / res, by = (b.y - oy) / res;
+        const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / Math.max(0.5, rr * 0.7)));
+        for (let t = 0; t <= steps; t++) {
+          const cx = ax + ((bx - ax) * t) / steps, cy = ay + ((by - ay) * t) / steps;
+          const x0 = Math.round(cx), y0 = Math.round(cy);
+          for (let dy = -R0; dy <= R0; dy++) for (let dx = -R0; dx <= R0; dx++) {
+            const X = x0 + dx, Y = y0 + dy;
+            if (X >= 0 && Y >= 0 && X < w && Y < h && (X - cx) ** 2 + (Y - cy) ** 2 <= r2) cov[Y * w + X] = 1;
+          }
+        }
+      }
+    };
   const runs = [], underlays = [], dirs = [], spurs = [], centres = [], cand = [];
   for (const ch of chains) {
     if (ch.px.length < 3) continue;
@@ -614,7 +638,7 @@ export function columnShape(shape, o) {
           const other = leftSide ? R[i] : L[i];
           pnt = { x: other.x + (pnt.x - other.x) * 0.66, y: other.y + (pnt.y - other.y) * 0.66 };
         }
-        fillQuad(L[prev], R[prev], R[i], L[i]);
+        if (!o.continuous) fillQuad(L[prev], R[prev], R[i], L[i]);
       }
       // very wide spots: split the long stitch, at staggered places so no line shows
       const last = zig[zig.length - 1];
@@ -648,6 +672,8 @@ export function columnShape(shape, o) {
       zig.push({ x: pnt.x, y: pnt.y });
       prev = i;
     }
+    // continuous mode: what is covered is what the stitches really cover (each zig triangle), so any spot
+    // the column missed is found and filled
     if (zig.length >= 4) {
       let len = 0;
       for (let i = 1; i < n; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
@@ -660,6 +686,7 @@ export function columnShape(shape, o) {
   const longest = Math.max(0, ...cand.map((c) => c.len));
   for (const c of cand) {
     if (o.continuous && !c.closed && cand.length > 1 && c.len < width * 0.9) continue; // a tiny wedge at a joint: the columns cover it
+    if (o.continuous) paintZig(c.zig); // only what is really sewn counts as covered
     if (!o.continuous && !c.closed && cand.length > 1 && c.len < Math.min(width * 2.2, longest * 0.6)) spurs.push(c.zig);
     else { runs.push(c.zig); centres.push(c.centre); }
   }
@@ -681,6 +708,6 @@ export function columnShape(shape, o) {
     gapCount = 0;
     for (let i = 0; i < w * h; i++) { gapMask[i] = mask[i] && odt[i] <= r + 1.5 ? 1 : 0; gapCount += gapMask[i]; }
   }
-  if (gapCount * res * res > (o.continuous ? 1.5 : 0.4)) gaps = shapesFromMask(gapMask, w, h, res, ox, oy, { smooth: 1, minAreaMm2: 1.2, simplify: 0.5 });
+  if (gapCount * res * res > 0.4) gaps = shapesFromMask(gapMask, w, h, res, ox, oy, { smooth: 1, minAreaMm2: 1.2, simplify: 0.5 });
   return { runs, underlays, gaps, dirs, spurs, centres };
 }
