@@ -178,7 +178,7 @@ await test('arc text: letters keep their exact shape; embolden thickens any font
 });
 
 await test('continuous column: no jumps inside a letter, heads filled neatly; straight-line STaM font', async () => {
-  for (const [font, weight] of [['frank', 700], ['vilna', 400], ['stamashk', 400], ['rubik', 400], ['stamblock', 400]]) {
+  for (const [font, weight] of [['frank', 700], ['vilna', 400], ['stamashk', 400], ['rubik', 400], ['stamblock', 400], ['imaphoto', 400]]) {
     const r = await textToShapes('שלום אמא אבגדהוזחטיכלמנסעפצקרשת', { font, heightMm: 15, weight });
     let inner = 0;
     for (const sh of r.shapes) {
@@ -188,6 +188,22 @@ await test('continuous column: no jumps inside a letter, heads filled neatly; st
     }
     assert.equal(inner, 0, font + ' jumps inside letters');
   }
+});
+
+function ringArea(r) { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p.x * q.y - q.x * p.y; } return a / 2; }
+
+await test("mum's photographed letters: all 27 letters present, filled, keep the drawn proportions", async () => {
+  const ab = 'אבגדהוזחטיכךלמםנןסעפףצץקרשת';
+  for (const ch of ab) {
+    const r = await textToShapes(ch, { font: 'imaphoto', heightMm: 20 });
+    assert.ok(r.shapes.length >= 1 && r.shapes.length <= 4, ch + ' parts ' + r.shapes.length);
+    const area = r.shapes.reduce((t, sh) => t + Math.abs(ringArea(sh.outer)) - sh.holes.reduce((u, h) => u + Math.abs(ringArea(h)), 0), 0);
+    assert.ok(area > r.widthMm * r.heightMm * 0.15, ch + ' is filled, not an outline');
+  }
+  const s = await textToShapes('ס', { font: 'imaphoto', heightMm: 20 });
+  assert.equal(s.shapes[0].holes.length, 1, 'ס keeps its hole');
+  const w = await textToShapes('050-1234567 שלום', { font: 'imaphoto', heightMm: 12 });
+  assert.ok(w.shapes.length >= 15, 'digits come from the fallback font');
 });
 
 await test('text shapes: arc, circle, wave, vertical, slant – and real STaM font', async () => {

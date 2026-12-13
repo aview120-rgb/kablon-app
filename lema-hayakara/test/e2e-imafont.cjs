@@ -1,0 +1,34 @@
+// "צילום אותיות אמא": the font made from mum's photographed letters is in the picker and stitches.
+const { chromium } = require('playwright');
+const out = process.argv[2] || '/tmp/claude-0/shots-ima';
+require('fs').mkdirSync(out, { recursive: true });
+(async () => {
+  const b = await chromium.launch();
+  const p = await (await b.newContext({ viewport: { width: 412, height: 860 } })).newPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  p.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  await p.goto('http://localhost:4173/');
+  await p.waitForSelector('.big');
+  await p.click('[data-start=text]');
+  await p.waitForSelector('#tv');
+  await p.fill('#tv', 'שלום אמא יקרה');
+  await p.click('.font-card[data-f=imaphoto]').catch(async () => { await p.click('#fCats button:has-text("הכול")'); await p.click('.font-card[data-f=imaphoto]'); });
+  const label = await p.textContent('.font-card[data-f=imaphoto]');
+  await p.waitForTimeout(700);
+  await p.screenshot({ path: out + '/ima-dialog.png' });
+  await p.click('#ok');
+  await p.waitForFunction(() => window.__lema && window.__lema.compiled, null, { timeout: 60000 });
+  await p.waitForTimeout(1500);
+  const o = await p.evaluate(() => { const P = window.__lema.project; const t = P.objects.find((x) => x.type === 'text'); return { font: t.text.font, shapes: (t.shapes || []).length + P.objects.filter((x) => x.type !== 'text').reduce((n, x) => n + (x.shapes || []).length, 0) }; });
+  console.log('card', label, 'object', o);
+  await p.screenshot({ path: out + '/ima-design.png' });
+  const bad = [];
+  if (!/צילום אותיות אמא/.test(label)) bad.push('label');
+  if (o.font !== 'imaphoto') bad.push('font not used');
+  if (o.shapes < 10) bad.push('letters missing ' + o.shapes);
+  bad.push(...errors);
+  console.log('PROBLEMS:', bad.length ? bad.join(' | ') : 'none');
+  await b.close();
+  process.exit(bad.length ? 1 : 0);
+})();

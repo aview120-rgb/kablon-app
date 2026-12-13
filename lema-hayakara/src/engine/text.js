@@ -47,6 +47,7 @@ export const FONTS = [
   { id: 'solitreo', label: 'סוליטראו – כתב רהוט', file: 'Solitreo-Regular.ttf', cat: 'he-cursive' },
   { id: 'amatic', label: 'אמטיק – כתב יד צר', file: 'AmaticSC-Regular.ttf', cat: 'he-hand' },
   { id: 'karantina', label: 'קרנטינה – צר וגבוה', file: 'Karantina-Regular.ttf', cat: 'he-hand' },
+  { id: 'imaphoto', label: 'צילום אותיות אמא', file: 'ImaLetters.ttf', cat: 'he-classic' },
   { id: 'stam', label: 'פרנק עבה (דמוי סת״ם)', file: 'FrankRuhlLibre-VF.ttf', cat: 'he-classic', bold: true, weight: 900 },
   { id: 'frank', label: 'פרנק רוהל – ספר', file: 'FrankRuhlLibre-VF.ttf', cat: 'he-classic', bold: true },
   { id: 'notoserifhe', label: 'נוטו סריף עברי', file: 'NotoSerifHebrew-VF.ttf', cat: 'he-classic', bold: true },

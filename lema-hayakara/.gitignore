@@ -4,6 +4,7 @@ dist-electron/
 release/
 public/fonts/*.ttf
 public/fonts/*.otf
+!public/fonts/ImaLetters.ttf
 public/fonts/culmus-*.txt
 public/models/
 public/ort/
