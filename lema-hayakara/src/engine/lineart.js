@@ -469,6 +469,84 @@ export function lineArt(img, opts = {}) {
   const parent = nodes.map((_, i) => i);
   const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
   for (const e of edges) { const ra = find(e.a), rb = find(e.b); if (ra !== rb) parent[ra] = rb; }
+  // a scan breaks lines and leaves details just apart from the rest: a part that lies very close to another
+  // is joined to it with one short stitch, so the needle runs on instead of jumping, cutting and tying off
+  // (in source pixels a gap of a few pixels is a scan break whatever the size it is sewn at)
+  const bridgeMm = o.bridgeMm ?? Math.min(2.5, Math.max(1.6, 8 / srcPerMm));
+  let bridges = 0;
+  if (bridgeMm > 0 && edges.length > 1) {
+    const newNode = (q) => { const id = nodes.length; nodes.push({ px: -1, py: -1, x: q.x, y: q.y }); parent.push(id); return id; };
+    // node at point index k of edge ei (splits the edge there)
+    const nodeOnEdge = (ei, k) => {
+      const E = edges[ei];
+      if (k <= 0) return E.a;
+      if (k >= E.pts.length - 1) return E.b;
+      const n = newNode(E.pts[k]);
+      const p1 = E.pts.slice(0, k + 1), p2 = E.pts.slice(k);
+      const l1 = p1.reduce((t, q, i) => (i ? t + Math.hypot(q.x - p1[i - 1].x, q.y - p1[i - 1].y) : 0), 0);
+      edges[ei] = { a: E.a, b: n, pts: p1, len: l1 };
+      edges.push({ a: n, b: E.b, pts: p2, len: Math.max(0.01, E.len - l1) });
+      parent[n] = find(E.a);
+      return n;
+    };
+    for (let pass = 0; pass < 40; pass++) {
+      // samples every 0.3 mm on every edge
+      const cell = bridgeMm, grid2 = new Map(), samples = [];
+      edges.forEach((E, ei) => {
+        for (let i = 1; i < E.pts.length; i++) {
+          const A = E.pts[i - 1], B = E.pts[i], L = Math.hypot(B.x - A.x, B.y - A.y), n = Math.max(1, Math.ceil(L / 0.3));
+          for (let t = i === 1 ? 0 : 1; t <= n; t++) {
+            const q = { x: A.x + ((B.x - A.x) * t) / n, y: A.y + ((B.y - A.y) * t) / n };
+            const sm = { q, ei, seg: i, t: t / n, root: find(E.a) };
+            samples.push(sm);
+            const key = Math.floor(q.x / cell) + ',' + Math.floor(q.y / cell);
+            if (!grid2.has(key)) grid2.set(key, []);
+            grid2.get(key).push(sm);
+          }
+        }
+      });
+      const size = new Map();
+      edges.forEach((E) => { const r = find(E.a); size.set(r, (size.get(r) || 0) + E.len); });
+      // the best (shortest) link of each part to a different part
+      const best = new Map();
+      for (const sm of samples) {
+        const gx = Math.floor(sm.q.x / cell), gy = Math.floor(sm.q.y / cell);
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          for (const o2 of grid2.get(gx + dx + ',' + (gy + dy)) || []) {
+            if (o2.root === sm.root) continue;
+            const d = Math.hypot(o2.q.x - sm.q.x, o2.q.y - sm.q.y);
+            if (d > bridgeMm) continue;
+            const cur = best.get(sm.root);
+            if (!cur || d < cur.d) best.set(sm.root, { d, a: sm, b: o2 });
+          }
+        }
+      }
+      if (!best.size) break;
+      let joined = 0;
+      const touched = new Set(); // an edge split in this pass: its sample positions are stale until the next pass
+      // smallest parts first
+      const order = [...best.entries()].sort((x, y) => (size.get(x[0]) || 0) - (size.get(y[0]) || 0));
+      for (const [, L] of order) {
+        if (find(edges[L.a.ei].a) === find(edges[L.b.ei].a)) continue;
+        if (L.a.ei === L.b.ei || touched.has(L.a.ei) || touched.has(L.b.ei)) continue;
+        touched.add(L.a.ei); touched.add(L.b.ei);
+        const attach = (sm) => {
+          const E = edges[sm.ei];
+          // the sample lies on segment seg: insert it as a point (unless it is a vertex already)
+          if (sm.t > 0 && sm.t < 1) { E.pts.splice(sm.seg, 0, sm.q); return nodeOnEdge(sm.ei, sm.seg); }
+          return nodeOnEdge(sm.ei, sm.t === 0 ? sm.seg - 1 : sm.seg);
+        };
+        const na = attach(L.a);
+        // edge indices may have shifted only by push (appended), so L.b.ei is still valid, but its points may be the
+        // ones just split if both lie on the same edge – skipped above
+        const nb = attach(L.b);
+        edges.push({ a: na, b: nb, pts: [{ x: nodes[na].x, y: nodes[na].y }, { x: nodes[nb].x, y: nodes[nb].y }], len: Math.max(0.01, L.d), bridge: true });
+        const ra = find(na), rb = find(nb); if (ra !== rb) parent[ra] = rb;
+        joined++; bridges++;
+      }
+      if (!joined) break;
+    }
+  }
   const byComp = new Map();
   edges.forEach((e, k) => { const r = find(e.a); if (!byComp.has(r)) byComp.set(r, []); byComp.get(r).push(k); });
   // sew the parts nearest-first, each as one continuous route
@@ -477,6 +555,38 @@ export function lineArt(img, opts = {}) {
     for (const k of list) { len += edges[k].len; for (const q of edges[k].pts) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); } }
     return { list, len, box: { x0, y0, x1, y1 } };
   }).filter((c) => c.len >= Math.max(0.6, o.detail));
+  const fills = [];
+  // small solid black spots (window slits, dots) are filled inside the same route – the needle comes to them
+  // from the lines they sit on, so no separate object far away with long jumps and cuts
+  if (solidCount) {
+    const { lab, comps: sc } = components(solid, W, H);
+    const maxPx = 150 / (res * res), rowPx = Math.max(1, Math.round(0.4 / res));
+    sc.forEach((c, id) => {
+      if (c.n > maxPx) return;
+      const pts = [];
+      let dir = 1;
+      for (let y = c.y0; y <= c.y1; y += rowPx) {
+        // the longest run of this spot on the row
+        let bs = -1, be = -1, rs = -1;
+        for (let x = c.x0; x <= c.x1 + 1; x++) {
+          const on = x <= c.x1 && lab[y * W + x] === id;
+          if (on && rs < 0) rs = x;
+          if (!on && rs >= 0) { if (x - rs > be - bs) { bs = rs; be = x - 1; } rs = -1; }
+        }
+        if (bs < 0) continue;
+        const a = ox + (bs + 0.5) * res, b = ox + (be + 0.5) * res, yy = oy + (y + 0.5) * res;
+        const xs = dir > 0 ? [a, b] : [b, a];
+        const L = Math.abs(b - a), n = Math.max(1, Math.ceil(L / 2.5));
+        for (let k = 0; k <= n; k++) pts.push({ x: xs[0] + ((xs[1] - xs[0]) * k) / n, y: yy });
+        dir = -dir;
+      }
+      if (pts.length < 2) return;
+      for (let i = 0; i < W * H; i++) if (lab[i] === id) { solid[i] = 0; solidCount--; }
+      let len = 0;
+      for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      fills.push({ fill: pts, len, box: { x0: ox + c.x0 * res, y0: oy + c.y0 * res, x1: ox + (c.x1 + 1) * res, y1: oy + (c.y1 + 1) * res } });
+    });
+  }
   const points = [];
   let pos = null, jumps = 0, trims = 0, travelLen = 0, sewnLen = 0;
   const left = comps.slice();
@@ -490,10 +600,14 @@ export function lineArt(img, opts = {}) {
       if (d < bd) { bd = d; bi = i; }
     });
     const c = left.splice(bi, 1)[0];
-    const route = routeComponent(nodes, edges, c.list, pos);
+    let route;
+    if (c.fill) {
+      const f = c.fill, a = f[0], z = f[f.length - 1];
+      route = [{ pts: Math.hypot(a.x - pos.x, a.y - pos.y) <= Math.hypot(z.x - pos.x, z.y - pos.y) ? f : f.slice().reverse(), travel: false, fill: true }];
+    } else route = routeComponent(nodes, edges, c.list, pos);
     let first = true;
     for (const seg of route) {
-      const st = stitchSegment(seg.pts, o.style, o.satinWidth, seg.travel);
+      const st = seg.fill ? seg.pts.map((q) => ({ x: q.x, y: q.y })) : stitchSegment(seg.pts, o.style, o.satinWidth, seg.travel);
       if (!st.length) continue;
       if (seg.travel) travelLen += seg.pts.reduce((s, q, i) => (i ? s + Math.hypot(q.x - seg.pts[i - 1].x, q.y - seg.pts[i - 1].y) : 0), 0);
       else sewnLen += seg.pts.reduce((s, q, i) => (i ? s + Math.hypot(q.x - seg.pts[i - 1].x, q.y - seg.pts[i - 1].y) : 0), 0);
@@ -508,6 +622,37 @@ export function lineArt(img, opts = {}) {
       } else pushAll(points, st.slice(1));
     }
     if (points.length) pos = points[points.length - 1];
+  }
+  // each small spot is sewn from the nearest point of the route: a few stitches there, fill, and back
+  if (fills.length) {
+    const ins = [];
+    for (const f of fills) {
+      const a = f.fill[0], z = f.fill[f.fill.length - 1];
+      let bi = -1, bd = Infinity, rev = false;
+      for (let i = 0; i < points.length; i++) {
+        const q = points[i];
+        const da = Math.hypot(q.x - a.x, q.y - a.y), dz = Math.hypot(q.x - z.x, q.y - z.y);
+        if (da < bd) { bd = da; bi = i; rev = false; }
+        if (dz < bd) { bd = dz; bi = i; rev = true; }
+      }
+      ins.push({ f, bi, bd, rev });
+    }
+    ins.sort((x, y) => y.bi - x.bi);
+    const walk = (from, to) => {
+      const d = Math.hypot(to.x - from.x, to.y - from.y), n = Math.max(1, Math.ceil(d / 1.5)), out = [];
+      for (let k = 1; k <= n; k++) out.push({ x: from.x + ((to.x - from.x) * k) / n, y: from.y + ((to.y - from.y) * k) / n });
+      return out;
+    };
+    for (const { f, bi, bd, rev } of ins) {
+      const body = rev ? f.fill.slice().reverse() : f.fill.slice();
+      const at = bi >= 0 ? points[bi] : null;
+      let seq;
+      if (!at) seq = body;
+      else if (bd <= 3) seq = [...walk(at, body[0]), ...body.slice(1), ...walk(body[body.length - 1], at)];
+      else { seq = [{ ...body[0], j: true, t: bd > 4 }, ...body.slice(1), { ...at, j: true, t: bd > 4 }]; jumps += 2; if (bd > 4) trims += 2; }
+      points.splice(bi + 1, 0, ...seq);
+      sewnLen += f.len;
+    }
   }
   const objects = [];
   // solid black areas → normal fill objects
