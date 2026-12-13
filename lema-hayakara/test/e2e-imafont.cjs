@@ -1,4 +1,4 @@
-// "צילום אותיות אמא": the font made from mum's photographed letters is in the picker and stitches.
+// "צילום תמונה אמא": the font made from mum's photographed letters is in the picker and stitches.
 const { chromium } = require('playwright');
 const out = process.argv[2] || '/tmp/claude-0/shots-ima';
 require('fs').mkdirSync(out, { recursive: true });
@@ -24,7 +24,7 @@ require('fs').mkdirSync(out, { recursive: true });
   console.log('card', label, 'object', o);
   await p.screenshot({ path: out + '/ima-design.png' });
   const bad = [];
-  if (!/צילום אותיות אמא/.test(label)) bad.push('label');
+  if (!/צילום תמונה אמא/.test(label)) bad.push('label');
   if (o.font !== 'imaphoto') bad.push('font not used');
   if (o.shapes < 10) bad.push('letters missing ' + o.shapes);
   bad.push(...errors);
