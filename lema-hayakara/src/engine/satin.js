@@ -618,7 +618,7 @@ export function columnShape(shape, o) {
       // an end that runs into another stroke stops at that stroke's edge instead of crossing it
       const trim = (fromStart) => {
         const e = fromStart ? pts[0] : pts[pts.length - 1];
-        const cut = dtAt(e.x, e.y) * (o.continuous ? 1.15 : 0.8);
+        const cut = dtAt(e.x, e.y) * 0.8;
         let acc = 0;
         if (fromStart) { let i = 1; while (i < pts.length - 3 && acc < cut) { acc += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); i++; } pts = pts.slice(i - 1); }
         else { let i = pts.length - 2; while (i > 2 && acc < cut) { acc += Math.hypot(pts[i].x - pts[i + 1].x, pts[i].y - pts[i + 1].y); i--; } pts = pts.slice(0, i + 2); }

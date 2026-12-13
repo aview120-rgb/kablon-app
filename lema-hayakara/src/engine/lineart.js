@@ -57,6 +57,33 @@ function binarize(img) {
   return { bw, w, h };
 }
 
+/**
+ * A phone screenshot of a page has solid black bands around the page (above/below or beside it).
+ * Cut them off, so only the page itself is worked on.
+ */
+function cropDarkBands(bw, w, h) {
+  const rowDark = (y) => { let n = 0; for (let x = 0; x < w; x++) n += bw[y * w + x]; return n / w; };
+  const colDark = (x, y0, y1) => { let n = 0; for (let y = y0; y < y1; y++) n += bw[y * w + x]; return n / Math.max(1, y1 - y0); };
+  let y0 = 0, y1 = h;
+  while (y0 < h && rowDark(y0) > 0.8) y0++;
+  while (y1 > y0 && rowDark(y1 - 1) > 0.8) y1--;
+  let x0 = 0, x1 = w;
+  while (x0 < w && colDark(x0, y0, y1) > 0.8) x0++;
+  while (x1 > x0 && colDark(x1 - 1, y0, y1) > 0.8) x1--;
+  // only a real band (not one dark line of the drawing touching the edge), and something must be left
+  const band = (n, total) => n >= total * 0.02;
+  if (!band(y0, h)) y0 = 0; if (!band(h - y1, h)) y1 = h;
+  if (!band(x0, w)) x0 = 0; if (!band(w - x1, w)) x1 = w;
+  if (y1 - y0 < h * 0.2 || x1 - x0 < w * 0.2 || (!y0 && y1 === h && !x0 && x1 === w)) return { bw, w, h };
+  // step a little further in: the page border just inside the band is often a grey/dark fringe
+  const m = 3;
+  y0 = Math.min(y1 - 1, y0 + (y0 ? m : 0)); y1 = Math.max(y0 + 1, y1 - (y1 < h ? m : 0));
+  x0 = Math.min(x1 - 1, x0 + (x0 ? m : 0)); x1 = Math.max(x0 + 1, x1 - (x1 < w ? m : 0));
+  const W = x1 - x0, H = y1 - y0, out = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) out[y * W + x] = bw[(y + y0) * w + x + x0];
+  return { bw: out, w: W, h: H };
+}
+
 function rotateBits(bw, w, h, deg) {
   const r = (((deg | 0) % 360) + 360) % 360;
   if (!r) return { bw, w, h };
@@ -250,10 +277,39 @@ function resampleKeepCorners(pts, len) {
   return out;
 }
 
+// stitch points that follow the drawn line closely: long stitches on straight parts, short ones on
+// curves and small details (a 2 mm circle is a circle, not a triangle)
+function followLine(pts, maxLen, minLen = 0.6, tol = 0.1) {
+  const dense = resampleKeepCorners(pts, 0.15);
+  if (dense.length < 3) return dense;
+  const out = [dense[0]];
+  let a = 0;
+  while (a < dense.length - 1) {
+    let best = a + 1;
+    for (let b = a + 1; b < dense.length; b++) {
+      const A = dense[a], B = dense[b];
+      const L = Math.hypot(B.x - A.x, B.y - A.y);
+      if (L > maxLen) break;
+      let ok = true;
+      if (L >= minLen) {
+        for (let k = a + 1; k < b; k++) {
+          const q = dense[k];
+          if (Math.abs((q.x - A.x) * (B.y - A.y) - (q.y - A.y) * (B.x - A.x)) / (L || 1) > tol) { ok = false; break; }
+        }
+      }
+      if (!ok) break;
+      best = b;
+    }
+    out.push(dense[best]);
+    a = best;
+  }
+  return out;
+}
+
 function stitchSegment(pts, style, satinWidth, travel) {
   if (pts.length < 2) return [];
-  if (travel) return resampleKeepCorners(pts, 2.5); // runs over a line that is sewn anyway
-  if (style === 'thin') return resampleKeepCorners(pts, 2.0);
+  if (travel) return followLine(pts, 2.5, 0.6, 0.2); // runs over a line that is sewn anyway
+  if (style === 'thin') return followLine(pts, 2.0);
   if (style === 'satin') {
     const fine = resampleKeepCorners(pts, 0.18);
     const out = [];
@@ -267,7 +323,7 @@ function stitchSegment(pts, style, satinWidth, travel) {
     return out;
   }
   // bold: triple (bean) stitch – every stitch is sewn forward, back and forward again
-  const run = resampleKeepCorners(pts, 2.0);
+  const run = followLine(pts, 2.0);
   const out = [run[0]];
   for (let i = 1; i < run.length; i++) out.push(run[i], run[i - 1], run[i]);
   return out;
@@ -282,6 +338,7 @@ function stitchSegment(pts, style, satinWidth, travel) {
 export function lineArt(img, opts = {}) {
   const o = { widthMm: 200, rotate: 0, style: 'bold', detail: 0.6, color: '#000000', satinWidth: 1.4, ...opts };
   let { bw, w, h } = binarize(img);
+  ({ bw, w, h } = cropDarkBands(bw, w, h));
   ({ bw, w, h } = rotateBits(bw, w, h, o.rotate));
   const cleaned = cleanPage(bw, w, h);
   bw = cleaned.bw;
