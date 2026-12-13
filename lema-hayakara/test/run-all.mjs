@@ -77,7 +77,7 @@ await test('Hebrew, mixed scripts and emoji text', async () => {
   for (const [t, o] of [['שלום אמא', { font: 'rubik' }], ['Mazal Tov מזל טוב 123', { font: 'heebo' }], ['مرحبا 你好 नमस्ते Привет', { font: 'notosans' }], ['אמא ❤ 😀', { font: 'secular' }]]) {
     const r = await textToShapes(t, { ...o, heightMm: 12 });
     assert.ok(r.shapes.length >= 4, t + ' shapes ' + r.shapes.length);
-    assert.ok(Math.abs(r.heightMm - 12) < 1.5, 'height ' + r.heightMm);
+    assert.ok(r.heightMm > 10.5 && r.heightMm < 17, 'height ' + r.heightMm); // letter height = plain letter; ל/ק/l reach beyond it
     const c = compileDesign([{ id: 't', color: '#000000', shapes: r.shapes, stitch: { kind: 'auto' } }]);
     assert.ok(designStats(c).stitches > 200);
   }
@@ -179,18 +179,47 @@ await test('arc text: letters keep their exact shape; embolden thickens any font
 
 await test('continuous column: no jumps inside a letter, heads filled neatly; straight-line STaM font', async () => {
   for (const [font, weight] of [['frank', 700], ['vilna', 400], ['stamashk', 400], ['rubik', 400], ['stamblock', 400], ['imaphoto', 400]]) {
-    const r = await textToShapes('שלום אמא אבגדהוזחטיכלמנסעפצקרשת', { font, heightMm: 15, weight });
     let inner = 0;
+    for (const H of [12, 20, 28]) {
+    const r = await textToShapes('שלום אמא אבגדהוזחטיכלמנסעפצקרשת', { font, heightMm: H, weight });
     for (const sh of r.shapes) {
       const c = compileDesign([{ id: 't', type: 'text', color: '#000', shapes: [sh], stitch: { kind: 'column' } }]);
       inner += c.blocks.reduce((t, b) => t + b.points.filter((p, i) => i > 0 && p.j).length, 0);
       assert.ok(designStats(c).longest < 7.6, font + ' long stitch ' + designStats(c).longest);
+    }
     }
     assert.equal(inner, 0, font + ' jumps inside letters');
   }
 });
 
 function ringArea(r) { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p.x * q.y - q.x * p.y; } return a / 2; }
+
+await test('same letter height for every word, straight or arched; strong thickening keeps holes and covers every part', async () => {
+  const hOf = (sh) => { let a = Infinity, b = -Infinity; for (const p of sh.outer) { a = Math.min(a, p.y); b = Math.max(b, p.y); } return b - a; };
+  for (const font of ['rubik', 'vilna', 'frank', 'imaphoto']) {
+    const plain = await textToShapes('ס', { font, heightMm: 20 });
+    const withL = await textToShapes('סלק', { font, heightMm: 20 }); // ל and ק reach beyond the plain letters
+    const arc = await textToShapes('ססס', { font, heightMm: 20, shape: 'arc', arc: 120 });
+    const h0 = hOf(plain.shapes[0]);
+    assert.ok(Math.abs(h0 - 20) < 0.6, font + ' plain letter is 2 cm: ' + h0);
+    const sIn = withL.shapes.reduce((m, sh) => (sh.holes.length ? sh : m), null);
+    assert.ok(Math.abs(hOf(sIn) - h0) < 0.3, font + ' ס keeps its size next to ל/ק');
+    for (const sh of arc.shapes) {
+        const ar = (r) => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p.x * q.y - q.x * p.y; } return Math.abs(a / 2); };
+      const a0 = ar(plain.shapes[0].outer) - plain.shapes[0].holes.reduce((t, x) => t + ar(x), 0);
+      const a1 = ar(sh.outer) - sh.holes.reduce((t, x) => t + ar(x), 0);
+      assert.ok(Math.abs(a1 / a0 - 1) < 0.04, font + ' arched letter keeps its size ' + (a1 / a0).toFixed(3));
+    }
+  }
+  for (const font of ['rubik', 'vilna', 'imaphoto']) {
+    const b = await textToShapes('ס', { font, heightMm: 20, embolden: 100 });
+    assert.equal(b.shapes.length, 1); assert.equal(b.shapes[0].holes.length, 1, font + ' bold ס keeps its hole');
+    const sh = await textToShapes('ש', { font, heightMm: 20, embolden: 100 });
+    assert.ok(sh.shapes.every((s2) => s2.bold), 'bold letters are filled evenly');
+    const c = compileDesign([{ id: 't', type: 'text', color: '#000', shapes: sh.shapes, stitch: { kind: 'auto' } }]);
+    assert.ok(designStats(c).longest < 7.6);
+  }
+});
 
 await test("mum's photographed letters: all 27 letters present, filled, keep the drawn proportions", async () => {
   const ab = 'אבגדהוזחטיכךלמםנןסעפףצץקרשת';

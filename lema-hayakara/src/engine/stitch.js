@@ -86,9 +86,14 @@ function travelTo(pts, from, toPt, shape, o) {
       const route = [from, ...via, toPt];
       let len = 0;
       for (let i = 1; i < route.length; i++) len += dist(route[i - 1], route[i]);
-      if (len < Math.max(25, d * 5)) { pushAll(pts, runLine(route, o.runLength).slice(1, -1)); return toPt; }
+      // a walk under the coming stitches is fine as long as it is not absurd for this letter's size
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const q of shape.outer) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+      if (len < Math.max(25, d * 5, 2 * Math.hypot(x1 - x0, y1 - y0))) { pushAll(pts, runLine(route, o.runLength).slice(1, -1)); return toPt; }
     }
   }
+  // a hop of up to 2 mm across a hair-thin neck is sewn as one plain stitch – no jump, no tie-off
+  if (shape && d <= 2) return toPt;
   return { ...toPt, j: true, t: d > o.trimDistance };
 }
 
@@ -371,7 +376,7 @@ export function stitchShape(shape, opt, start) {
   // satin (straight or continuous) only where it can really be sewn as satin; wider areas get a fill
   // even when satin was chosen – a 3 cm "satin" would be loose, slow to compute and unsewable
   const tooWide = width > o.satinMax * 1.6;
-  const isSatin = ((kind === 'satin' || kind === 'column') && !tooWide) || (kind === 'auto' && width <= (o.isText && !o.classicSatin ? o.satinMax * 1.35 : o.satinMax * 0.8));
+  const isSatin = ((kind === 'satin' || kind === 'column') && !tooWide) || (kind === 'auto' && !shape.bold && width <= (o.isText && !o.classicSatin ? o.satinMax * 1.35 : o.satinMax * 0.8));
   let angle = o.angle;
   if (angle === undefined || angle === null) {
     angle = isSatin ? bestSatinAngle(shape, o) : Math.PI / 4;

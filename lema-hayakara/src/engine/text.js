@@ -245,6 +245,26 @@ export async function layoutText(text, opts = {}) {
   };
 }
 
+const REF_SETS = [[/[\u05d0-\u05ea]/, 'הםסב'], [/[A-Za-z]/, 'HENX'], [/[0-9]/, '0358']];
+async function refLetterHeight(file, weight, text) {
+  const set = REF_SETS.find(([re]) => re.test(text));
+  if (!set) return 0;
+  const f = await getFont(file);
+  if (f.axes && f.axes.wght) { const ax = f.axes.wght; f.font.setVariations([new hb.Variation('wght', Math.max(ax.minValue ?? weight, Math.min(ax.maxValue ?? weight, weight)))]); }
+  const hs = [];
+  for (const ch of set[1]) {
+    const g = f.font.nominalGlyph(ch.codePointAt(0));
+    const path = g ? f.font.glyphToPath(g) : '';
+    if (!path) continue;
+    let a = Infinity, b = -Infinity;
+    for (const r of parseSvgPath(path, 4)) for (const q of r) { a = Math.min(a, q.y); b = Math.max(b, q.y); }
+    if (b > a) hs.push((b - a) / f.upem);
+  }
+  if (!hs.length) return 0;
+  hs.sort((x, y) => x - y);
+  return hs[hs.length >> 1];
+}
+
 async function layoutCore(text, opts = {}) {
   const o = { font: 'rubik', heightMm: 20, bold: false, letterSpacing: 0, lineSpacing: 1.15, arc: 0, align: 'center', ...opts };
   const fdef = FONTS.find((f) => f.id === o.font) || FONTS[0];
@@ -355,7 +375,10 @@ async function layoutCore(text, opts = {}) {
     if (b > a) lineH = Math.max(lineH, b - a);
   });
   if (!lineH) return { rings: [], widthMm: 0, heightMm: 0 };
-  const s = o.heightMm / lineH; // mm per em
+  // "letter height" = the height of a plain capital-size letter of the font (ה/ם/ס, H/E/N or 0/5/8), not the ink of
+  // this particular word – so every text at 2 cm gets exactly the same letter size, with or without ל/ק, straight or arched
+  const refH = await refLetterHeight(primary, wantWeight, text);
+  const s = o.heightMm / (refH || lineH); // mm per em
   let glyphs = glyphList;
   // slant (italic) around each line's baseline
   if (o.slant) {
@@ -460,7 +483,7 @@ export async function textToShapes(text, opts = {}) {
   if (!lay.rings.length) return { shapes: [], widthMm: 0, heightMm: 0 };
   const res = Math.max(0.03, Math.min(0.08, Math.max(lay.widthMm, lay.heightMm) / 2500));
   const grow = lay.strokeMm || 0;
-  const padPx = grow ? Math.ceil((2 * grow) / res) + 6 : 1;
+  const padPx = grow ? Math.ceil((4 * grow + 1) / res) + 8 : 1; // wide enough that the border never looks like a narrow gap
   const { mask, w, h, ox, oy } = rasterizeRings(lay.rings, res, padPx);
   if (grow) {
     // embolden: every pixel within `grow` of a letter becomes part of the letter (round, even growth on all sides)
@@ -469,13 +492,56 @@ export async function textToShapes(text, opts = {}) {
     const d = distanceTransform(inv, w, h);
     const rp = grow / res;
     const edge = Math.ceil(rp) + 2; // the image border counts as ink in the distance transform – the padding keeps letters clear of it
+    // Keep the letter readable: holes (ס, ם, ט …) and the gaps between strokes (ש, א, צ …) never close up.
+    // A narrow gap keeps at least half its width (and never less than 0.7 mm); wide spaces grow by the full amount.
+    const gap = 0.7 / res; // px of empty space that always stays between strokes
+    const KEEP = 0.5; // a narrow gap keeps at least half of its width
+    const T = Math.max(rp + gap / 2, rp / (1 - KEEP));
+    const rMin = Math.max(0.45, 0.03 * (opts.heightMm || 20)) / res; // slits narrower than 2·rMin (serif notches) just close
+    // spaces at least 2T wide: every pixel inside a disc of radius T that fits in the background
+    const notCore = new Uint8Array(w * h);
+    for (let i = 0; i < notCore.length; i++) notCore[i] = mask[i] || d[i] < T ? 1 : 0;
+    const dc = distanceTransform(notCore, w, h);
+    // narrow spaces: local width from the ridge of the distance map (largest empty disc through each pixel)
+    const R = new Float32Array(w * h);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x, t = d[i];
+      if (mask[i] || t >= T || t < 0.5) continue;
+      const tt = t + 0.45; // ridge (allowing for the stepped distance map)
+      if (tt < d[i - 1] || tt < d[i + 1] || tt < d[i - w] || tt < d[i + w] || tt < d[i - w - 1] || tt < d[i - w + 1] || tt < d[i + w - 1] || tt < d[i + w + 1]) continue;
+      const rr = Math.ceil(t);
+      for (let dy = -rr; dy <= rr; dy++) {
+        const yy = y + dy; if (yy < 0 || yy >= h) continue;
+        for (let dx = -rr; dx <= rr; dx++) {
+          const xx = x + dx; if (xx < 0 || xx >= w || dx * dx + dy * dy > t * t) continue;
+          const j = yy * w + xx; if (R[j] < t) R[j] = t;
+        }
+      }
+    }
     for (let i = 0; i < mask.length; i++) {
       if (mask[i]) continue;
       const x = i % w, y = (i - x) / w;
       if (x < edge || y < edge || x >= w - edge || y >= h - edge) continue;
-      if (d[i] <= rp) mask[i] = 1;
+      if (d[i] > rp) continue;
+      const wide = dc[i] <= T + 1.5;
+      if (wide || R[i] < rMin || d[i] <= R[i] + 1 - Math.max(gap / 2, KEEP * R[i])) mask[i] = 1;
+    }
+    // pin-holes left by the pixel grid (not real counters) are filled
+    const seen = new Uint8Array(w * h), stack = [], comp = [];
+    for (let i0 = 0; i0 < mask.length; i0++) {
+      if (mask[i0] || seen[i0]) continue;
+      stack.push(i0); seen[i0] = 1; comp.length = 0; let border = false;
+      while (stack.length) {
+        const i = stack.pop(); comp.push(i);
+        const x = i % w, y = (i - x) / w;
+        if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { border = true; continue; }
+        for (const j of [i - 1, i + 1, i - w, i + w]) if (!mask[j] && !seen[j]) { seen[j] = 1; stack.push(j); }
+      }
+      if (!border && comp.length * res * res < 0.12) for (const i of comp) mask[i] = 1;
     }
   }
   const shapes = shapesFromMask(mask, w, h, res, ox, oy, { smooth: 1, minAreaMm2: 0.05 });
+  // strongly thickened letters are wide, blobby strokes: a fill covers every part evenly ("auto" stitching)
+  if (grow >= 0.035 * (opts.heightMm || 20)) for (const sh of shapes) sh.bold = true;
   return { shapes, widthMm: lay.widthMm, heightMm: lay.heightMm };
 }
