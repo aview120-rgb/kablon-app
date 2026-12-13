@@ -597,11 +597,13 @@ export function columnShape(shape, o) {
     }
     if (pick[pick.length - 1] !== n - 1) pick.push(n - 1);
     const zig = [];
+    let side = 0; // which edge the next crossing lands on (split points and extras must not flip it)
     let prev = -1;
     for (let k = 0; k < pick.length; k++) {
       const i = pick[k];
       if (L[i].d + R[i].d < 0.12) continue;
-      const leftSide = zig.length % 2 === 0;
+      const leftSide = side % 2 === 0;
+      side++;
       let pnt = leftSide ? L[i] : R[i];
       if (prev >= 0) {
         // short stitch on the inner side of a tight curve: the inner edge barely moved since the
