@@ -155,6 +155,28 @@ await test('background with knock-out and border', async () => {
   fs.writeFileSync(OUT + 'talit.dst', writeDST(toPattern(c)));
 });
 
+await test('arc text: letters keep their exact shape; embolden thickens any font; tight spacing', async () => {
+  const { shapeArea } = await import('../src/engine/geom.js');
+  const areas = (r) => r.shapes.map((s) => shapeArea(s)).sort((a, b) => a - b);
+  const flat = await textToShapes('שלום', { font: 'rubik', heightMm: 20 });
+  for (const o of [{ shape: 'arc', arc: 200 }, { shape: 'arc', arc: -200 }, { shape: 'circle', circleDiameter: 50 }]) {
+    const arc = await textToShapes('שלום', { font: 'rubik', heightMm: 20, ...o });
+    const a = areas(arc), f = areas(flat);
+    assert.equal(a.length, f.length, 'same letters');
+    a.forEach((x, i) => assert.ok(Math.abs(x - f[i]) / f[i] < 0.04, JSON.stringify(o) + ' letter area changed ' + f[i].toFixed(1) + ' -> ' + x.toFixed(1)));
+  }
+  // embolden works on a single-weight font, keeps the height, keeps letters apart
+  const thin = await textToShapes('שלום', { font: 'vilna', weight: 400, heightMm: 20 });
+  const fat = await textToShapes('שלום', { font: 'vilna', weight: 400, heightMm: 20, embolden: 100 });
+  const sum = (r) => r.shapes.reduce((t, s) => t + shapeArea(s), 0);
+  assert.ok(sum(fat) > sum(thin) * 1.4, 'thicker ' + sum(thin).toFixed(0) + ' -> ' + sum(fat).toFixed(0));
+  assert.ok(Math.abs(fat.heightMm - thin.heightMm) < 2.5, 'height kept ' + thin.heightMm.toFixed(1) + ' / ' + fat.heightMm.toFixed(1));
+  assert.equal(fat.shapes.length, thin.shapes.length, 'letters stay apart');
+  // tighter letters than before (-40%)
+  const tight = await textToShapes('שלום', { font: 'rubik', heightMm: 20, letterSpacing: -0.4 });
+  assert.ok(tight.widthMm < flat.widthMm * 0.85, 'tight spacing ' + flat.widthMm.toFixed(1) + ' -> ' + tight.widthMm.toFixed(1));
+});
+
 await test('text shapes: arc, circle, wave, vertical, slant – and real STaM font', async () => {
   const flat = await textToShapes('לאמא היקרה', { font: 'rubik', heightMm: 15 });
   for (const o of [{ shape: 'arc', arc: 120 }, { shape: 'circle', circleDiameter: 80 }, { shape: 'circle', circleDiameter: 80, circleBottom: true }, { shape: 'wave', waveHeight: 50, waveCount: 1.5 }, { shape: 'vertical' }, { slant: 15 }]) {

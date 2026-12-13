@@ -4,6 +4,7 @@ import * as hb from 'harfbuzzjs';
 import bidiFactory from 'bidi-js';
 import { parseSvgPath } from './geom.js';
 import { rasterizeRings, shapesFromMask } from './vector.js';
+import { distanceTransform } from './raster.js';
 
 const bidi = bidiFactory();
 
@@ -219,7 +220,28 @@ export function fontFileFor(fdef, weight) {
   return fdef.files[best];
 }
 
+/**
+ * Lay out text. opts.embolden (0–100) thickens ANY font – also imported single-weight fonts –
+ * by growing every letter outward by `strokeMm` on all sides. The letters are drawn a little smaller and spaced a little
+ * wider first, so the final letter height stays as asked and thick letters don't run into each other.
+ */
 export async function layoutText(text, opts = {}) {
+  const emb = Math.max(0, Math.min(100, +opts.embolden || 0));
+  const H = opts.heightMm || 20;
+  if (!emb) return layoutCore(text, opts);
+  const r = (emb / 100) * 0.07 * H; // growth on each side, mm (100% = each stroke ~14% of the letter height thicker)
+  const inner = { ...opts, heightMm: Math.max(H * 0.3, H - 2 * r) };
+  const first = await layoutCore(text, inner);
+  if (!first.rings.length || !first.emMm) return { ...first, strokeMm: 0 };
+  const spread = opts.keepSpacing ? 0 : (2 * r) / first.emMm; // em
+  const lay = spread ? await layoutCore(text, { ...inner, letterSpacing: (opts.letterSpacing || 0) + spread }) : first;
+  return {
+    rings: lay.rings.map((ring) => ring.map((p) => ({ x: p.x + r, y: p.y + r }))),
+    widthMm: lay.widthMm + 2 * r, heightMm: lay.heightMm + 2 * r, emMm: lay.emMm, strokeMm: r,
+  };
+}
+
+async function layoutCore(text, opts = {}) {
   const o = { font: 'rubik', heightMm: 20, bold: false, letterSpacing: 0, lineSpacing: 1.15, arc: 0, align: 'center', ...opts };
   const fdef = FONTS.find((f) => f.id === o.font) || FONTS[0];
   const wantWeight = o.weight || fdef.weight || (o.bold ? 700 : 400);
@@ -300,7 +322,7 @@ export async function layoutText(text, opts = {}) {
     const dx = o.align === 'center' ? (maxW - ln.width) / 2 : o.align === 'right' ? maxW - ln.width : 0;
     for (const g of ln.glyphs) {
       const moved = g.rings.map((r) => r.map((p) => ({ x: p.x + dx, y: p.y + k * o.lineSpacing })));
-      glyphList.push({ rings: moved, cx: g.x0 + dx + g.adv / 2, line: k });
+      glyphList.push({ rings: moved, cx: g.x0 + dx + g.adv / 2, line: k, base: k * o.lineSpacing });
     }
   });
   // letter height = ink height of the tallest single line equals heightMm
@@ -320,7 +342,7 @@ export async function layoutText(text, opts = {}) {
   }
   const shape = o.shape || (o.arc ? 'arc' : 'straight');
   let rings;
-  if (shape === 'arc' && o.arc) rings = applyArc(glyphs, maxW, o.arc);
+  if (shape === 'arc' && o.arc) rings = applyArc(glyphs, maxW, o.arc, lineH);
   else if (shape === 'circle') rings = applyCircle(glyphs, maxW, lineH, o, s);
   else if (shape === 'wave') rings = applyWave(glyphs, maxW, lineH, o);
   else if (shape === 'vertical') rings = applyVertical(glyphs, lineH, o, text);
@@ -329,33 +351,37 @@ export async function layoutText(text, opts = {}) {
   for (const r of rings) for (const p of r) { bx0 = Math.min(bx0, p.x); by0 = Math.min(by0, p.y); bx1 = Math.max(bx1, p.x); by1 = Math.max(by1, p.y); }
   if (!(bx1 > bx0)) return { rings: [], widthMm: 0, heightMm: 0 };
   const final = rings.map((r) => r.map((p) => ({ x: (p.x - bx0) * s, y: (p.y - by0) * s })));
-  return { rings: final, widthMm: (bx1 - bx0) * s, heightMm: (by1 - by0) * s };
+  return { rings: final, widthMm: (bx1 - bx0) * s, heightMm: (by1 - by0) * s, emMm: s };
 }
 
-// place each glyph on a circle of radius R (em) – `top` = letters stand on the outside, reading left to right over the top
-function onCircle(glyphs, width, R, top, rot) {
+// place each glyph on a circle of radius R (em) – `top` = letters stand on the outside, reading left to right over the top.
+// Every letter is moved and turned as one rigid piece: it keeps its exact shape and is never bent or stretched by the curve.
+function onCircle(glyphs, width, R, top, rot, lift = 0) {
   const out = [];
   for (const g of glyphs) {
     const theta = (g.cx - width / 2) / R + rot;
+    const base = g.base || 0; // baseline of this glyph's line
+    const c = Math.cos(theta), sn = Math.sin(theta);
+    // anchor = the letter's centre on its baseline, placed on the circle; tangent / outward axes at that spot
+    // letters on the inside of the curve (smile / bottom of a circle) are spaced by their tops, so they never run together
+    const rad = top ? R - base : R + base + lift;
+    const ax = sn * rad, ay = top ? -c * rad : c * rad;
     for (const r of g.rings) {
       out.push(r.map((p) => {
-        const lx = p.x - g.cx;
-        const ly = p.y;
-        const ang = theta + lx / R;
-        if (top) { const rad = R - ly; return { x: Math.sin(ang) * rad, y: -Math.cos(ang) * rad }; }
-        const rad = R + ly;
-        return { x: Math.sin(ang) * rad, y: Math.cos(ang) * rad };
+        const lx = p.x - g.cx; const ly = p.y - base;
+        if (top) return { x: ax + lx * c - ly * sn, y: ay + lx * sn + ly * c };
+        return { x: ax + lx * c + ly * sn, y: ay - lx * sn + ly * c };
       }));
     }
   }
   return out;
 }
 
-function applyArc(glyphs, width, arcDeg) {
+function applyArc(glyphs, width, arcDeg, lineH = 0) {
   // arcDeg: total angle the text spans; positive = arched up (rainbow), negative = smile
   const total = (Math.abs(arcDeg) * Math.PI) / 180;
   const R = width / Math.max(total, 1e-3);
-  return onCircle(glyphs, width, R, arcDeg > 0, 0);
+  return onCircle(glyphs, width, R, arcDeg > 0, 0, arcDeg > 0 ? 0 : lineH);
 }
 
 // text around a full circle: o.circleDiameter (mm, baseline), o.circleRotate (deg), o.circleBottom (reads along the bottom)
@@ -363,18 +389,21 @@ function applyCircle(glyphs, width, lineH, o, s) {
   let R = (o.circleDiameter || 80) / 2 / s;
   R = Math.max(R, width / (2 * Math.PI * 0.97), lineH * 0.8); // letters never overlap themselves
   const rot = ((o.circleRotate || 0) * Math.PI) / 180;
-  return onCircle(glyphs, width, R, !o.circleBottom, o.circleBottom ? -rot : rot);
+  return onCircle(glyphs, width, R, !o.circleBottom, o.circleBottom ? -rot : rot, o.circleBottom ? lineH : 0);
 }
 
 // wave: o.waveHeight (% of letter height), o.waveCount (number of waves over the text), o.wavePhase (deg)
-// every point follows the wave, so letters stay upright and never run into each other
+// each letter rides the wave as one piece (moved up/down only), so it keeps its exact shape
 function applyWave(glyphs, width, lineH, o) {
   const A = ((o.waveHeight ?? 40) / 100) * lineH;
   const n = Math.max(0.25, o.waveCount ?? 1);
   const ph = ((o.wavePhase || 0) * Math.PI) / 180;
   const k = (2 * Math.PI * n) / Math.max(width, 1e-6);
   const out = [];
-  for (const g of glyphs) for (const r of g.rings) out.push(r.map((p) => ({ x: p.x, y: p.y + A * Math.sin(k * p.x + ph) })));
+  for (const g of glyphs) {
+    const dy = A * Math.sin(k * g.cx + ph);
+    for (const r of g.rings) out.push(r.map((p) => ({ x: p.x, y: p.y + dy })));
+  }
   return out;
 }
 
@@ -408,7 +437,23 @@ export async function textToShapes(text, opts = {}) {
   const lay = await layoutText(text, opts);
   if (!lay.rings.length) return { shapes: [], widthMm: 0, heightMm: 0 };
   const res = Math.max(0.03, Math.min(0.08, Math.max(lay.widthMm, lay.heightMm) / 2500));
-  const { mask, w, h, ox, oy } = rasterizeRings(lay.rings, res, 1);
+  const grow = lay.strokeMm || 0;
+  const padPx = grow ? Math.ceil((2 * grow) / res) + 6 : 1;
+  const { mask, w, h, ox, oy } = rasterizeRings(lay.rings, res, padPx);
+  if (grow) {
+    // embolden: every pixel within `grow` of a letter becomes part of the letter (round, even growth on all sides)
+    const inv = new Uint8Array(w * h);
+    for (let i = 0; i < inv.length; i++) inv[i] = mask[i] ? 0 : 1;
+    const d = distanceTransform(inv, w, h);
+    const rp = grow / res;
+    const edge = Math.ceil(rp) + 2; // the image border counts as ink in the distance transform – the padding keeps letters clear of it
+    for (let i = 0; i < mask.length; i++) {
+      if (mask[i]) continue;
+      const x = i % w, y = (i - x) / w;
+      if (x < edge || y < edge || x >= w - edge || y >= h - edge) continue;
+      if (d[i] <= rp) mask[i] = 1;
+    }
+  }
   const shapes = shapesFromMask(mask, w, h, res, ox, oy, { smooth: 1, minAreaMm2: 0.05 });
   return { shapes, widthMm: lay.widthMm, heightMm: lay.heightMm };
 }

@@ -604,6 +604,7 @@ function textOpts(t) {
     shape: t.shape || (t.arc ? 'arc' : 'straight'), arc: t.arc || 0, slant: t.slant || 0,
     circleDiameter: t.circleDiameter || 80, circleRotate: t.circleRotate || 0, circleBottom: !!t.circleBottom,
     waveHeight: t.waveHeight ?? 40, waveCount: t.waveCount ?? 1, wavePhase: t.wavePhase || 0,
+    embolden: t.embolden || 0,
   };
 }
 
@@ -694,7 +695,7 @@ function fontOptions(sel) {
   return FONTS.map((f) => `<option value="${f.id}" ${f.id === sel ? 'selected' : ''}>${esc(f.label)}</option>`).join('');
 }
 
-function drawTextPreview(cv, rings, color) {
+function drawTextPreview(cv, rings, color, strokeMm = 0) {
   const dpr = window.devicePixelRatio || 1;
   const W = cv.clientWidth || 300, H = cv.clientHeight || 150;
   cv.width = W * dpr; cv.height = H * dpr;
@@ -710,6 +711,11 @@ function drawTextPreview(cv, rings, color) {
   for (const r of rings) r.forEach((p, i) => (i ? ctx.lineTo(ox + p.x * k, oy + p.y * k) : ctx.moveTo(ox + p.x * k, oy + p.y * k)));
   ctx.fillStyle = color || '#1b1b1b';
   ctx.fill('nonzero');
+  if (strokeMm > 0) { // embolden: the letters grow outward evenly
+    ctx.strokeStyle = color || '#1b1b1b';
+    ctx.lineWidth = 2 * strokeMm * k; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.stroke();
+  }
 }
 
 function textDialog(existing, draft) {
@@ -730,7 +736,9 @@ function textDialog(existing, draft) {
       <button class="btn secondary wide" id="addFontBtn" style="margin-top:8px">➕ הוספת גופן משלכם (למשל גוטמן וילנא)</button></div>
     <div class="field"><label>עובי האותיות</label><div class="seg" id="tw">
       <button data-w="400">רגיל</button><button data-w="600">בינוני</button><button data-w="700">עבה</button><button data-w="900">עבה מאוד</button></div>
-      <div class="hint" id="twHint"></div></div>
+      <div class="hint" id="twHint"></div>
+      <div id="tEmbBox">${stepRange('tEmb', 'עיבוי נוסף – לכל גופן, גם גופן שהוספתם', 0, 100, 5, t.embolden || 0, '%')}</div>
+      <div class="hint">מעבה את האותיות שווה מכל הצדדים, גם בגופן שיש לו עובי אחד בלבד (כמו גוטמן וילנא). הגובה נשאר כמו שבחרתם.</div></div>
     <div class="grid2">
       <div class="field"><label>גובה האותיות (ס״מ)</label><input type="number" id="th" min="0.3" max="30" step="0.1" value="${(t.heightMm / 10).toFixed(1)}" /></div>
       <div class="field"><label>צבע</label><div class="row"><span class="swatch" style="background:${color}"><input type="color" id="tc" value="${color}" /></span><span id="tcn">${esc(colorName(color))}</span></div></div>
@@ -742,12 +750,14 @@ function textDialog(existing, draft) {
     <div class="hint" id="tPrevInfo"></div>
     <details class="more"><summary>עוד סידור: הטיה, רווחים</summary>
       ${stepRange('tSlant', 'הטיה (נטוי)', -25, 25, 1, t.slant || 0, '°')}
-      ${stepRange('tLs', 'רווח בין האותיות', -10, 60, 1, Math.round((t.letterSpacing || 0) * 100), '%')}
+      ${stepRange('tLs', 'רווח בין האותיות (מינוס = צפוף יותר)', -50, 60, 1, Math.round((t.letterSpacing || 0) * 100), '%')}
       ${stepRange('tLh', 'רווח בין השורות', 80, 250, 5, Math.round((t.lineSpacing || 1.15) * 100), '%')}
     </details>
     <div class="field"><div class="label">כיוון התפר</div><div class="chips" id="tDir">${DIRS.map(([k, l]) => `<button data-d="${k}">${l}</button>`).join('')}<button data-d="custom">זווית…</button></div>
       <div id="tDirCustom" hidden>${stepRange('tDirA', 'זווית התפר', 0, 175, 5, customDir, '°')}</div>
       <div class="hint">"עומד" = התפרים יורדים מלמעלה למטה. "אוטומטי" = הסאטן מסתובב עם צורת האות.</div></div>
+    <div class="field" id="tDenBox">${stepRange('tDen', 'צפיפות התפרים בטקסט', 60, 200, 5, Math.round((existing?.stitch?.density || t.density || 1) * 100), '%')}
+      <div class="hint">100% = רגיל. יותר = תפרים צפופים יותר באותיות (כיסוי מלא יותר).</div></div>
     <div class="field"><div class="label">סוג תפר</div><div class="seg" id="tk">
       <button data-k="auto" class="${t.kind === 'auto' ? 'on' : ''}">אוטומטי</button><button data-k="column" class="${t.kind === 'column' ? 'on' : ''}">רציף לאורך האות</button><button data-k="fill" class="${t.kind === 'fill' ? 'on' : ''}">מילוי</button><button data-k="run" class="${t.kind === 'run' ? 'on' : ''}">קו</button>
     </div></div>
@@ -758,7 +768,7 @@ function textDialog(existing, draft) {
     const updWeight = () => {
       const f = curFont();
       $$('#tw button', el).forEach((b) => { b.classList.toggle('on', +b.dataset.w === weight); b.disabled = !f.bold && +b.dataset.w !== 400; });
-      $('#twHint', el).textContent = f.bold ? 'עבה = רקמה מלאה ובולטת יותר. מומלץ לטקסט קטן.' : 'לגופן הזה יש עובי אחד בלבד.';
+      $('#twHint', el).textContent = f.bold ? 'עבה = רקמה מלאה ובולטת יותר. מומלץ לטקסט קטן.' : 'לגופן הזה יש עובי אחד – לעיבוי השתמשו ב"עיבוי נוסף" כאן למטה.';
     };
     $$('#tw button', el).forEach((b) => (b.onclick = () => { weight = +b.dataset.w; updWeight(); }));
     const selectFont = (id) => {
@@ -831,6 +841,7 @@ function textDialog(existing, draft) {
       if (t.shape === 'circle') { t.circleDiameter = num('circD', 8) * 10; t.circleRotate = num('circR', 0); }
       if (t.shape === 'wave') { t.waveHeight = num('wH', 40); t.waveCount = num('wN', 1); t.wavePhase = num('wP', 0); }
       t.slant = num('tSlant', 0); t.letterSpacing = num('tLs', 0) / 100; t.lineSpacing = num('tLh', 115) / 100;
+      t.embolden = num('tEmb', 0); t.density = num('tDen', 100) / 100;
     };
     $$('#tShape button', el).forEach((b) => (b.onclick = () => {
       t.shape = b.dataset.s;
@@ -849,12 +860,14 @@ function textDialog(existing, draft) {
         try {
           const r = await call('layout', { text: v, opts });
           if (seq !== pvSeq || !$('#tPrev', el)) return;
-          drawTextPreview($('#tPrev', el), r.rings, color);
+          drawTextPreview($('#tPrev', el), r.rings, color, r.strokeMm || 0);
           $('#tPrevInfo', el).textContent = r.widthMm ? `גודל: ${(r.widthMm / 10).toFixed(1)} × ${(r.heightMm / 10).toFixed(1)} ס״מ` : '';
         } catch { /* preview only */ }
       }, 120);
     };
     bindStepRanges($('details.more', el), () => { readShape(); refresh(); });
+    bindStepRanges($('#tEmbBox', el), () => { readShape(); refresh(); });
+    bindStepRanges($('#tDenBox', el), () => { readShape(); });
     drawShapeOpts();
     $('#th', el).addEventListener('input', refresh);
     $('#tv', el).addEventListener('input', refresh);
@@ -886,6 +899,12 @@ function textDialog(existing, draft) {
       const ok = await regenerateText(obj, t);
       if (!ok) return;
       obj.stitch = { ...(obj.stitch || {}), angle: dirAngle(dir, customDir) };
+      // stitch density for the whole text, letters that were given another colour included
+      const den = Math.abs((t.density || 1) - 1) < 0.001 ? undefined : t.density;
+      for (const o of [obj, ...(t.parts || []).map((pt) => P.objects.find((x) => x.id === pt.id)).filter(Boolean)]) {
+        o.stitch = { ...(o.stitch || {}) };
+        if (den) o.stitch.density = den; else delete o.stitch.density;
+      }
       if (!existing) P.objects.push(obj);
       if (P.name === 'טקסט' || P.name === 'עיצוב חדש') { P.name = v.split('\n')[0].slice(0, 24); $('#projName').value = P.name; }
       renderPanel();
@@ -1056,8 +1075,8 @@ function panelStitch(el) {
   const groups = colorGroups();
   const kinds = [['auto', 'אוטומטי'], ['column', 'סאטן רציף לאורך הצורה'], ['satin', 'סאטן'], ['fill', 'מילוי (טטאמי)'], ['run', 'קו (תפר ריצה)']];
   el.innerHTML = `
-    <div class="field"><div class="label">צפיפות התפרים</div><div class="seg" id="denSeg">${[[0.85, 'דליל'], [1, 'רגיל'], [1.15, 'צפוף'], [1.3, 'צפוף מאוד']].map(([v, l]) => `<button data-d="${v}" class="${Math.abs((P.settings.densityFactor || 1) - v) < 0.01 ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <label style="margin-top:8px">כיוון עדין: <b id="dv">${Math.round((P.settings.densityFactor || 1) * 100)}%</b></label><input type="range" id="den" min="0.6" max="1.5" step="0.05" value="${P.settings.densityFactor || 1}" /><div class="hint">"רגיל" מתאים לרוב הבדים. "צפוף" – כיסוי מלא יותר לחוט דק או לבד כהה. "דליל" – לבד דק וגמיש.</div></div>
+    <div class="field"><div class="label">צפיפות התפרים</div><div class="seg" id="denSeg">${[[0.85, 'דליל'], [1, 'רגיל'], [1.15, 'צפוף'], [1.3, 'צפוף מאוד'], [1.5, 'צפוף במיוחד']].map(([v, l]) => `<button data-d="${v}" class="${Math.abs((P.settings.densityFactor || 1) - v) < 0.01 ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <label style="margin-top:8px">כיוון עדין: <b id="dv">${Math.round((P.settings.densityFactor || 1) * 100)}%</b></label><input type="range" id="den" min="0.6" max="2" step="0.05" value="${P.settings.densityFactor || 1}" /><div class="hint">"רגיל" מתאים לרוב הבדים. "צפוף" – כיסוי מלא יותר לחוט דק או לבד כהה. "דליל" – לבד דק וגמיש.</div></div>
     <div class="field"><label class="switch">שכבת בסיס (מייצבת את הבד מתחת לתפרים)<input type="checkbox" id="ul" ${P.settings.underlay !== false ? 'checked' : ''} /></label></div>
     <div class="field"><label>פיצוי משיכה: <b id="pcv">${(P.settings.pullComp ?? FABRICS[P.settings.fabric || 'cotton'].pullComp).toFixed(2)} מ״מ</b></label><input type="range" id="pc" min="0" max="0.6" step="0.05" value="${P.settings.pullComp ?? FABRICS[P.settings.fabric || 'cotton'].pullComp}" /><div class="hint">החוט מושך את הבד פנימה – מרחיבים מעט את הצורות כדי שלא יהיו רווחים.</div></div>
     <h3>סוג תפר לכל צבע</h3>
