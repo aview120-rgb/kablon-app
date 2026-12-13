@@ -55,6 +55,7 @@ export const FONTS = [
   { id: 'david', label: 'דוד', file: 'DavidLibre-Regular.ttf', cat: 'he-classic' },
   { id: 'tinos', label: 'טיימס (Tinos)', file: 'Tinos-Regular.ttf', cat: 'he-classic' },
   { id: 'bonanova', label: 'בונה נובה', file: 'BonaNova-Regular.ttf', cat: 'he-classic' },
+  { id: 'bonanovab', label: 'בונה נובה מודגש', file: 'BonaNova-Bold.ttf', cat: 'he-classic' },
   { id: 'bellefair', label: 'בלפייר – חגיגי', file: 'Bellefair-Regular.ttf', cat: 'he-classic' },
   { id: 'secular', label: 'סקולר', file: 'SecularOne-Regular.ttf', cat: 'he-bold' },
   { id: 'suez', label: 'סואץ', file: 'SuezOne-Regular.ttf', cat: 'he-bold' },

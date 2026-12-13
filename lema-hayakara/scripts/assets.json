@@ -305,6 +305,11 @@
   "sha256": "d72f7715b6b66096e0cc2971e4954f8be33bdced1f143f9c5739a03cdb60bede"
  },
  {
+  "path": "public/fonts/BonaNova-Bold.ttf",
+  "url": "https://raw.githubusercontent.com/google/fonts/5bd87dfc525c8a0d1d8529d3684716e00c3fc59a/ofl/bonanova/BonaNova-Bold.ttf",
+  "sha256": "c59ccb3ba8f0151236b1b427b58bee0c90607c82ef747cc6e19d5e20138385dd"
+ },
+ {
   "path": "public/fonts/RubikBubbles-Regular.ttf",
   "url": "https://raw.githubusercontent.com/google/fonts/5bd87dfc525c8a0d1d8529d3684716e00c3fc59a/ofl/rubikbubbles/RubikBubbles-Regular.ttf",
   "sha256": "2171521dab2b1b3675bbb7aecd34b1c169167c360e3647dadb4939910490c974"
