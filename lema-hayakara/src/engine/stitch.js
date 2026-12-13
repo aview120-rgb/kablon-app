@@ -1,7 +1,97 @@
 // Stitch generation: tatami fill, satin, running stitch, underlay, travel.
 // Output: arrays of points {x, y, j?: true (jump), t?: true (trim before)} in mm.
-import { rotatePoint, pointInShape, offsetRing, ringArea, dist, ringLength, pushAll } from './geom.js';
+import { rotatePoint, pointInShape, offsetRing, ringArea, dist, ringLength, pushAll, simplifyLine } from './geom.js';
 import { satinShape, columnShape, centerlines } from './satin.js';
+import { rasterizeRings } from './vector.js';
+
+// A travel route from a to b that stays inside the shape (around holes and corners), so the machine
+// walks under the coming stitches instead of jumping and trimming inside one letter.
+// Returns the inner points (without a and b) or null if no inside route exists.
+const routeCache = new WeakMap();
+function insideRoute(a, b, shape) {
+  if (!shape || !shape.outer) return null;
+  let g = routeCache.get(shape);
+  if (!g) {
+    const res = 0.25;
+    const r = rasterizeRings([shape.outer, ...(shape.holes || [])], res, 2, 'evenodd');
+    // prefer cells away from the edge: count each cell's inside neighbours within 2 cells
+    const { mask, w, h } = r;
+    const deep = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!mask[y * w + x]) continue;
+      let c = 0;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h && mask[yy * w + xx]) c++; }
+      deep[y * w + x] = c;
+    }
+    g = { ...r, res, deep };
+    routeCache.set(shape, g);
+  }
+  const { mask, w, h, ox, oy, res, deep } = g;
+  if (w * h > 400000) return null;
+  const cell = (p) => {
+    let x = Math.floor((p.x - ox) / res), y = Math.floor((p.y - oy) / res);
+    x = Math.max(0, Math.min(w - 1, x)); y = Math.max(0, Math.min(h - 1, y));
+    if (mask[y * w + x]) return y * w + x;
+    // nearest inside cell (the stitch end sits on the edge)
+    let best = -1, bd = Infinity;
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h || !mask[yy * w + xx]) continue;
+      const d = dx * dx + dy * dy; if (d < bd) { bd = d; best = yy * w + xx; }
+    }
+    return best;
+  };
+  const s0 = cell(a), t0 = cell(b);
+  if (s0 < 0 || t0 < 0) return null;
+  // Dijkstra with a small binary heap; edge cells cost more so the route keeps to the middle
+  const distA = new Float64Array(w * h).fill(Infinity);
+  const prev = new Int32Array(w * h).fill(-1);
+  const heap = [];
+  const push = (i, d) => { heap.push([d, i]); let k = heap.length - 1; while (k > 0) { const pk = (k - 1) >> 1; if (heap[pk][0] <= heap[k][0]) break; [heap[pk], heap[k]] = [heap[k], heap[pk]]; k = pk; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r2 = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r2 < heap.length && heap[r2][0] < heap[m][0]) m = r2; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+  distA[s0] = 0; push(s0, 0);
+  const N = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
+  let found = false, guard = 0;
+  while (heap.length && guard++ < 300000) {
+    const [d, i] = pop();
+    if (d > distA[i]) continue;
+    if (i === t0) { found = true; break; }
+    const x = i % w, y = (i - x) / w;
+    for (const [dx, dy, c] of N) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      const j = yy * w + xx;
+      if (!mask[j]) continue;
+      const nd = d + c * (1 + (25 - deep[j]) * 0.25);
+      if (nd < distA[j]) { distA[j] = nd; prev[j] = i; push(j, nd); }
+    }
+  }
+  if (!found) return null;
+  const path = [];
+  for (let i = t0; i >= 0; i = prev[i]) { path.push({ x: ox + ((i % w) + 0.5) * res, y: oy + (Math.floor(i / w) + 0.5) * res }); if (i === s0) break; }
+  path.reverse();
+  const simp = simplifyLine([a, ...path, b], 0.15);
+  return simp.slice(1, -1);
+}
+
+// Connect the end of the stitches sewn so far to the start of the next piece: a straight or routed
+// travel run inside the shape, or – only if there is no way through – a jump (with trim when long).
+function travelTo(pts, from, toPt, shape, o) {
+  const d = dist(from, toPt);
+  if (d <= 1.2) return toPt;
+  if (shape && d < 40) {
+    if (segmentInside(from, toPt, shape)) { pushAll(pts, runLine([from, toPt], o.runLength).slice(1, -1)); return toPt; }
+    const via = insideRoute(from, toPt, shape);
+    if (via) {
+      const route = [from, ...via, toPt];
+      let len = 0;
+      for (let i = 1; i < route.length; i++) len += dist(route[i - 1], route[i]);
+      if (len < Math.max(25, d * 5)) { pushAll(pts, runLine(route, o.runLength).slice(1, -1)); return toPt; }
+    }
+  }
+  return { ...toPt, j: true, t: d > o.trimDistance };
+}
+
 
 export const DEFAULTS = {
   fillSpacing: 0.42,      // mm between fill rows
@@ -216,13 +306,8 @@ export function joinRuns(runs, start, shape, o, allowReverse = true) {
     if (cur && out.length) {
       const d = dist(cur, r[0]);
       if (d > 1.2) {
-        if (shape && d < 25 && segmentInside(cur, r[0], shape)) {
-          const tr = runLine([cur, r[0]], o.runLength);
-          for (let i = 1; i < tr.length - 1; i++) out.push(tr[i]);
-        } else {
-          r = r.slice();
-          r[0] = { ...r[0], j: true, t: d > o.trimDistance };
-        }
+        r = r.slice();
+        r[0] = travelTo(out, cur, r[0], shape, o);
       }
     }
     pushAll(out, r);
@@ -299,7 +384,7 @@ export function stitchShape(shape, opt, start) {
       if (sat.underlays.length) {
         const ul = joinRuns(sat.underlays, pos, shape, o);
         if (ul.length) {
-          if (pts.length) { const d = dist(pts[pts.length - 1], ul[0]); if (d > 1.2 && !segmentInside(pts[pts.length - 1], ul[0], shape)) ul[0] = { ...ul[0], j: true, t: d > o.trimDistance }; }
+          if (pts.length) ul[0] = travelTo(pts, pts[pts.length - 1], ul[0], shape, o);
           pushAll(pts, ul); pos = pts[pts.length - 1];
         }
       }
@@ -310,9 +395,9 @@ export function stitchShape(shape, opt, start) {
       if (sat.spurs) pushAll(patches, sat.spurs);
       for (const g of sat.gaps) {
         // a blob gets its own small turning-satin column; fall back to straight satin
-        const sub = g.width && g.width > 2.2 ? satinShape(g, { ...o, underlay: false, pullComp: 0.05 }) : null;
-        if (sub && sub.runs.length) pushAll(patches, sub.runs);
-        else {
+        // a wide blob (bold head, serif ball, thick junction) gets a neat tatami fill under the columns,
+        // its rows laid like the neighbouring satin stitches so it blends in
+        {
           // lay the patch in the direction of the nearest satin column so it blends in
           let ang = bestSatinAngle(g, o);
           if (sat.dirs && sat.dirs.length) {
@@ -322,19 +407,14 @@ export function stitchShape(shape, opt, start) {
             let bd = Infinity;
             for (const d of sat.dirs) { const dd = (d.x - cx) ** 2 + (d.y - cy) ** 2; if (dd < bd) { bd = dd; ang = d.ang; } }
           }
-          pushAll(patches, fillShape(g, { ...o, mode: 'satin', angle: ang, spacing: o.satinSpacing, pullComp: 0.1 }));
+          const wide = g.width && g.width > 2.2;
+          pushAll(patches, fillShape(g, wide ? { ...o, mode: 'tatami', angle: ang, pullComp: 0.1 } : { ...o, mode: 'satin', angle: ang, spacing: o.satinSpacing, pullComp: 0.1 }));
         }
       }
       if (patches.length) {
-        const gj = joinRuns(patches, pos, null, o);
+        const gj = joinRuns(patches, pos, shape, o);
         if (gj.length) {
-          if (pos && pts.length) {
-            const d = dist(pos, gj[0]);
-            if (d > 1.2) {
-              if (segmentInside(pos, gj[0], shape)) pushAll(pts, runLine([pos, gj[0]], o.runLength).slice(1, -1));
-              else gj[0] = { ...gj[0], j: true, t: d > o.trimDistance };
-            }
-          }
+          if (pos && pts.length) gj[0] = travelTo(pts, pos, gj[0], shape, o);
           pushAll(pts, gj); pos = pts[pts.length - 1];
         }
       }
@@ -361,26 +441,14 @@ export function stitchShape(shape, opt, start) {
             if (dist(z[0], ul[ul.length - 1]) > dist(z[z.length - 1], ul[ul.length - 1])) z = z.slice().reverse();
             pushAll(seq, z);
           } else seq = rev ? it.z.slice().reverse() : it.z.slice();
-          if (cur && pts.length) {
-            const d = dist(cur, seq[0]);
-            if (d > 1.2) {
-              if (segmentInside(cur, seq[0], shape)) pushAll(pts, runLine([cur, seq[0]], o.runLength).slice(1, -1));
-              else seq[0] = { ...seq[0], j: true, t: d > o.trimDistance };
-            }
-          }
+          if (cur && pts.length) seq[0] = travelTo(pts, cur, seq[0], shape, o);
           pushAll(pts, seq);
           cur = pts[pts.length - 1];
         }
         return pts;
       }
       const top = joinRuns(sat.runs, pos, shape, o);
-      if (pts.length && top.length) {
-        const d = dist(pts[pts.length - 1], top[0]);
-        if (d > 1.2) {
-          if (segmentInside(pts[pts.length - 1], top[0], shape)) pushAll(pts, runLine([pts[pts.length - 1], top[0]], o.runLength).slice(1, -1));
-          else top[0] = { ...top[0], j: true, t: d > o.trimDistance };
-        }
-      }
+      if (pts.length && top.length) top[0] = travelTo(pts, pts[pts.length - 1], top[0], shape, o);
       pushAll(pts, top);
       return pts;
     }

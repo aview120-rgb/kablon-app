@@ -478,7 +478,31 @@ export function columnShape(shape, o) {
     pts = smoothPts(pts, Math.max(2, Math.round((width * 0.3) / res)), ch.closed);
     pts = resample(pts, fine, ch.closed);
     if (pts.length < 3) continue;
+    let blobStart = false, blobEnd = false;
     if (!ch.closed) {
+      // a stroke that ends in a wide head (flag / serif ball, e.g. the top of a bold ש or ם): the column
+      // stops where the head begins and the head itself is filled separately – no fan of crossing stitches
+      const dd = pts.map((q) => dtAt(q.x, q.y));
+      const sorted = dd.slice().sort((a, b) => a - b);
+      const sMed = sorted[Math.floor(sorted.length * 0.4)] || 0;
+      const cutHead = (fromStart) => {
+        const n0 = pts.length, lim = Math.floor(n0 * 0.45);
+        const at = (k) => dd[fromStart ? k : n0 - 1 - k];
+        let k = 0;
+        while (k < lim && at(k) < sMed * 1.55) k++;
+        if (k >= lim || at(k) < sMed + 0.35) return false;
+        let maxD = 0;
+        for (let q = 0; q < k; q++) maxD = Math.max(maxD, at(q));
+        while (k < n0 - 3 && at(k) > sMed * 1.2) { maxD = Math.max(maxD, at(k)); k++; }
+        if (k >= Math.floor(n0 * 0.6)) return false;
+        // a head is short and round; a long thick part (the thick top bar of a ה or ב) is a stroke and stays satin
+        if (k * fine > 2.2 * (2 * maxD)) return false;
+        const back = Math.max(0, k - Math.round((sMed * 0.8) / fine)); // overlap into the head a little
+        if (fromStart) { pts = pts.slice(back); dd.splice(0, back); } else { pts = pts.slice(0, n0 - back); dd.splice(n0 - back); }
+        return true;
+      };
+      if (o.cutHeads !== false) { if (ch.startTip) blobStart = cutHead(true); if (ch.endTip) blobEnd = cutHead(false); }
+      if (pts.length < 3) continue;
       // an end that runs into another stroke stops at that stroke's edge instead of crossing it
       const trim = (fromStart) => {
         const e = fromStart ? pts[0] : pts[pts.length - 1];
@@ -505,12 +529,27 @@ export function columnShape(shape, o) {
         return add;
       };
       const k = Math.min(pts.length - 1, Math.max(6, Math.round((width * 0.6) / fine)));
-      const head = ch.startTip ? ext(0, k).reverse() : [];
-      const tail = ch.endTip ? ext(pts.length - 1, pts.length - 1 - k) : [];
+      const head = ch.startTip && !blobStart ? ext(0, k).reverse() : [];
+      const tail = ch.endTip && !blobEnd ? ext(pts.length - 1, pts.length - 1 - k) : [];
       pts = head.concat(pts, tail);
     }
     const n = pts.length;
     const K = Math.max(4, Math.round((width * 0.55) / fine));
+    // local stroke half-width: the smaller of the thinnest spot just before and just after each point,
+    // so a blob (junction triangle, wide corner) never makes the stitches there longer than the stroke itself
+    const dv = pts.map((q) => dtAt(q.x, q.y));
+    const env = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const W = Math.max(4, Math.round((dv[i] * 2.5) / fine));
+      let m1 = Infinity, m2 = Infinity;
+      for (let k2 = 0; k2 <= W; k2++) {
+        const a1 = ch.closed ? (((i - k2) % n) + n) % n : i - k2, a2 = ch.closed ? (i + k2) % n : i + k2;
+        if (a1 >= 0) m1 = Math.min(m1, dv[a1]);
+        if (a2 < n) m2 = Math.min(m2, dv[a2]);
+      }
+      // near an open end only one side exists – use it
+      env[i] = Math.max(m1 === Infinity ? 0 : m1, m2 === Infinity ? 0 : m2);
+    }
     const L = [], R = [];
     for (let i = 0; i < n; i++) {
       const a = pts[ch.closed ? (((i - K) % n) + n) % n : Math.max(0, i - K)];
@@ -524,7 +563,8 @@ export function columnShape(shape, o) {
       const a2 = pts[ch.closed ? (((i - 2 * K) % n) + n) % n : Math.max(0, i - 2 * K)], b2 = pts[ch.closed ? (i + 2 * K) % n : Math.min(n - 1, i + 2 * K)];
       const t1x = c.x - a2.x, t1y = c.y - a2.y, t2x = b2.x - c.x, t2y = b2.y - c.y;
       const cosT = (t1x * t2x + t1y * t2y) / ((Math.hypot(t1x, t1y) * Math.hypot(t2x, t2y)) || 1);
-      const maxRay = Math.min(satinMax * 0.6, Math.max(0.45, dtAt(c.x, c.y) * (cosT < 0.8 ? 1.9 : 1.35)));
+      const dLoc = Math.min(dv[i], Math.max(env[i] * 1.25, env[i] + 0.25));
+      const maxRay = Math.min(satinMax * 0.6, Math.max(0.45, dLoc * (cosT < 0.8 ? 1.75 : 1.35)));
       const march = (sx) => { let t = 0; const st = res * 0.5; while (t < maxRay && inside(c.x + nx * sx * (t + st), c.y + ny * sx * (t + st))) t += st; return t; };
       const tl = march(1), tr = march(-1);
       L.push({ x: c.x + nx * (tl + pc), y: c.y + ny * (tl + pc), d: tl });

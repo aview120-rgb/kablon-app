@@ -177,6 +177,19 @@ await test('arc text: letters keep their exact shape; embolden thickens any font
   assert.ok(tight.widthMm < flat.widthMm * 0.85, 'tight spacing ' + flat.widthMm.toFixed(1) + ' -> ' + tight.widthMm.toFixed(1));
 });
 
+await test('continuous column: no jumps inside a letter, heads filled neatly; straight-line STaM font', async () => {
+  for (const [font, weight] of [['frank', 700], ['vilna', 400], ['stamashk', 400], ['rubik', 400], ['stamblock', 400]]) {
+    const r = await textToShapes('שלום אמא אבגדהוזחטיכלמנסעפצקרשת', { font, heightMm: 15, weight });
+    let inner = 0;
+    for (const sh of r.shapes) {
+      const c = compileDesign([{ id: 't', type: 'text', color: '#000', shapes: [sh], stitch: { kind: 'column' } }]);
+      inner += c.blocks.reduce((t, b) => t + b.points.filter((p, i) => i > 0 && p.j).length, 0);
+      assert.ok(designStats(c).longest < 7.6, font + ' long stitch ' + designStats(c).longest);
+    }
+    assert.equal(inner, 0, font + ' jumps inside letters');
+  }
+});
+
 await test('text shapes: arc, circle, wave, vertical, slant – and real STaM font', async () => {
   const flat = await textToShapes('לאמא היקרה', { font: 'rubik', heightMm: 15 });
   for (const o of [{ shape: 'arc', arc: 120 }, { shape: 'circle', circleDiameter: 80 }, { shape: 'circle', circleDiameter: 80, circleBottom: true }, { shape: 'wave', waveHeight: 50, waveCount: 1.5 }, { shape: 'vertical' }, { slant: 15 }]) {

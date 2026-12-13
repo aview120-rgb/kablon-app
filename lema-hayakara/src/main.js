@@ -538,6 +538,17 @@ async function startOpen() {
   } catch (e) { toast(e.message, 4500); }
 }
 
+// phone number: its own start, number-friendly fonts, and a short machine-safe file name
+function startPhone() {
+  P = newProject('טלפון');
+  $('#projName').value = P.name;
+  P.settings.hoop = 'r150';
+  show('editor');
+  selectTab('text');
+  textDialog(null, { value: '', font: 'heebo', weight: 700, bold: true, heightMm: 12, arc: 0, kind: 'auto', color: '#1b1b1b', pos: null, phone: true, shape: 'straight' });
+}
+const isNumberText = (v) => /\d/.test(v || '') && !/[A-Za-z\u0590-\u05ff\u0600-\u06ff]/.test(v || '');
+
 function startText() {
   P = newProject('טקסט');
   $('#projName').value = P.name;
@@ -725,11 +736,11 @@ function textDialog(existing, draft) {
   let customDir = existing && existing.stitch?.angle != null ? Math.round((existing.stitch.angle * 180) / Math.PI) : 0;
   let color = existing ? existing.color : t.color;
   modal(`
-    <h2>${existing ? 'עריכת טקסט' : 'הוספת טקסט'}</h2>
-    <div class="field"><label>הטקסט</label><textarea id="tv" placeholder="כתבו כאן… (Enter לשורה חדשה)">${esc(t.value)}</textarea><div class="hint">כל השפות: עברית, אנגלית, ערבית, רוסית, סינית, יפנית, הודית ועוד</div></div>
+    <h2>${t.phone ? (existing ? 'עריכת מספר טלפון' : '📞 מספר טלפון') : existing ? 'עריכת טקסט' : 'הוספת טקסט'}</h2>
+    <div class="field"><label>הטקסט</label><textarea id="tv" ${t.phone ? 'inputmode="tel" dir="ltr" placeholder="050-1234567"' : 'placeholder="כתבו כאן… (Enter לשורה חדשה)"'}>${esc(t.value)}</textarea><div class="hint">${t.phone ? 'כתבו את המספר. בחרו למטה גופן מתוך "מספרים" – כל הגופנים מוצגים עם המספר שלכם.' : 'כל השפות: עברית, אנגלית, ערבית, רוסית, סינית, יפנית, הודית ועוד'}</div></div>
     <div class="field"><label>גופן: <b id="fontName"></b></label>
       <input type="hidden" id="tf" value="${esc(t.font)}" />
-      <div class="seg" id="fLang" style="margin-bottom:8px"><button data-l="he">עברית</button><button data-l="en">English</button><button data-l="other">שפות נוספות</button></div>
+      <div class="seg" id="fLang" style="margin-bottom:8px"><button data-l="num">🔢 מספרים</button><button data-l="he">עברית</button><button data-l="en">English</button><button data-l="other">שפות נוספות</button></div>
       <div class="chips" id="fCats"></div>
       <div class="font-grid" id="fGrid"></div>
       <div class="font-sample" id="fs"></div>
@@ -762,7 +773,7 @@ function textDialog(existing, draft) {
       <button data-k="auto" class="${t.kind === 'auto' ? 'on' : ''}">אוטומטי</button><button data-k="column" class="${t.kind === 'column' ? 'on' : ''}">רציף לאורך האות</button><button data-k="fill" class="${t.kind === 'fill' ? 'on' : ''}">מילוי</button><button data-k="run" class="${t.kind === 'run' ? 'on' : ''}">קו</button>
     </div></div>
     <div class="modal-actions"><button class="btn" id="ok">${existing ? 'עדכון' : 'הוספה'} ✓</button><button class="btn ghost" id="no">ביטול</button></div>`, (el, close) => {
-    const sample = () => { $('#fs', el).textContent = $('#tv', el).value.split('\n')[0] || 'לאמא היקרה'; };
+    const sample = () => { $('#fs', el).textContent = $('#tv', el).value.split('\n')[0] || (t.phone ? '050-1234567' : 'לאמא היקרה'); };
     let weight = t.weight || (FONTS.find((f) => f.id === t.font)?.weight) || (t.bold ? 700 : 400);
     const curFont = () => FONTS.find((x) => x.id === $('#tf', el).value) || FONTS[0];
     const updWeight = () => {
@@ -780,15 +791,18 @@ function textDialog(existing, draft) {
       loadFontFace(f).then((fam) => { $('#fs', el).style.fontFamily = fam; $('#fs', el).style.fontWeight = weight; });
       updWeight();
     };
-    let lang = (curFont().cat || 'he').startsWith('en') ? 'en' : curFont().cat === 'other' ? 'other' : 'he';
+    let lang = t.phone || isNumberText(t.value) ? 'num' : (curFont().cat || 'he').startsWith('en') ? 'en' : curFont().cat === 'other' ? 'other' : 'he';
     let cat = null;
     const drawGrid = () => {
       $$('#fLang button', el).forEach((b) => b.classList.toggle('on', b.dataset.l === lang));
-      const cats = FONT_CATS.filter((c) => c.lang === lang || (c.id === 'mine' && FONTS.some((f) => f.cat === 'mine')));
-      $('#fCats', el).innerHTML = `<button data-c="" class="${!cat ? 'on' : ''}">הכול</button>` + cats.map((c) => `<button data-c="${c.id}" class="${cat === c.id ? 'on' : ''}">${esc(c.label)}</button>`).join('');
+      // "numbers": every Hebrew and English font (all of them have digits), shown with the typed number
+      const cats = FONT_CATS.filter((c) => (lang === 'num' ? c.lang === 'he' || c.lang === 'en' : c.lang === lang) || (c.id === 'mine' && FONTS.some((f) => f.cat === 'mine')));
+      const catLabel = (c) => (lang === 'num' && c.lang !== 'all' ? (c.lang === 'he' ? 'עב׳ – ' : 'En – ') : '') + c.label;
+      $('#fCats', el).innerHTML = `<button data-c="" class="${!cat ? 'on' : ''}">הכול</button>` + cats.map((c) => `<button data-c="${c.id}" class="${cat === c.id ? 'on' : ''}">${esc(catLabel(c))}</button>`).join('');
       $$('#fCats button', el).forEach((b) => (b.onclick = () => { cat = b.dataset.c || null; drawGrid(); }));
       const list = FONTS.filter((f) => cats.some((c) => c.id === f.cat) && (!cat || f.cat === cat));
-      const sampleText = lang === 'he' ? 'שלום אמא' : lang === 'en' ? 'Hello Mom' : null;
+      const typed = ($('#tv', el)?.value || '').split('\n')[0].trim();
+      const sampleText = lang === 'num' ? (isNumberText(typed) ? typed : '050-1234567') : lang === 'he' ? 'שלום אמא' : lang === 'en' ? 'Hello Mom' : null;
       $('#fGrid', el).innerHTML = list.map((f) => {
         const txt = sampleText || (['naskh', 'cairo', 'amiri'].includes(f.id) ? 'مرحبا' : f.id === 'jp' ? 'こんにちは' : f.id === 'kr' ? '안녕하세요' : '你好');
         return `<button class="font-card ${f.id === $('#tf', el).value ? 'on' : ''}" data-f="${f.id}"><span class="fc-sample" data-file="${f.file}" data-id="${f.id}">${esc(txt)}</span><small>${esc(f.label)}</small></button>`;
@@ -812,7 +826,11 @@ function textDialog(existing, draft) {
     drawGrid();
     selectFont($('#tf', el).value);
     sample();
-    $('#tv', el).oninput = sample;
+    let numTimer = null;
+    $('#tv', el).oninput = () => {
+      sample();
+      if (lang === 'num') { clearTimeout(numTimer); numTimer = setTimeout(() => { const v = $('#tv', el).value.split('\n')[0].trim() || '050-1234567'; $$('#fGrid .fc-sample', el).forEach((x) => { x.textContent = v; }); }, 250); }
+    };
     $('#tc', el).oninput = (e) => { color = e.target.value; e.target.parentElement.style.background = color; $('#tcn', el).textContent = colorName(color); };
     // ---- text shape + live preview ----
     const drawShapeOpts = () => {
@@ -906,7 +924,7 @@ function textDialog(existing, draft) {
         if (den) o.stitch.density = den; else delete o.stitch.density;
       }
       if (!existing) P.objects.push(obj);
-      if (P.name === 'טקסט' || P.name === 'עיצוב חדש') { P.name = v.split('\n')[0].slice(0, 24); $('#projName').value = P.name; }
+      if (P.name === 'טקסט' || P.name === 'עיצוב חדש' || P.name === 'טלפון') { P.name = v.split('\n')[0].slice(0, 24); $('#projName').value = P.name; }
       renderPanel();
       await runCompile();
       if (!existing && compiled) {
@@ -1287,12 +1305,15 @@ function packedToBlocks() {
 
 function safeName(s) { return (s || 'design').replace(/[\\/:*?"<>|]+/g, '_').trim().slice(0, 60) || 'design'; }
 function machineName(s) {
+  // a phone number as the name: many machines (SWF too) only read short names that start with a letter,
+  // so "050-1234567" becomes "T1234567"
+  if (isNumberText(s)) { const d = String(s).replace(/\D/g, ''); return 'T' + d.slice(-7); }
   const l = (s || '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24);
   if (l.length >= 2) return l;
   const d = new Date();
   return `design-${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
 }
-function latinName(s) { const l = (s || '').replace(/[^A-Za-z0-9_-]+/g, ''); return l || 'design'; }
+function latinName(s) { if (isNumberText(s)) return machineName(s); const l = (s || '').replace(/[^A-Za-z0-9_-]+/g, ''); return l || 'design'; }
 
 function exportDialog() {
   if (!compiled || !compiled.blocks.length) { toast('אין עדיין רקמה לשמירה'); return; }
@@ -1390,6 +1411,7 @@ $$('[data-start]').forEach((b) => (b.onclick = () => {
   if (k === 'image') startImage(false);
   else if (k === 'photo') startImage(true);
   else if (k === 'text') startText();
+  else if (k === 'phone') startPhone();
   else if (k === 'open') startOpen();
   else if (k === 'scan') scanDialog();
 }));

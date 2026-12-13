@@ -2,7 +2,7 @@
 // Unicode bidi (Hebrew/Arabic mixed with Latin) and per-character font fallback.
 import * as hb from 'harfbuzzjs';
 import bidiFactory from 'bidi-js';
-import { parseSvgPath } from './geom.js';
+import { parseSvgPath, simplifyRing } from './geom.js';
 import { rasterizeRings, shapesFromMask } from './vector.js';
 import { distanceTransform } from './raster.js';
 
@@ -64,6 +64,9 @@ export const FONTS = [
   { id: 'vilna', label: 'וילנא (כמו גוטמן וילנא)', file: 'RommVilna-Regular.ttf', cat: 'he-classic', bold: true, files: { 400: 'RommVilna-Regular.ttf', 700: 'RommVilna-Heading.otf', 900: 'RommVilna-Title.otf' } },
   { id: 'stamashk', label: 'סת״ם אשכנזי – כתב סופר', file: 'StamAshkenazCLM.ttf', cat: 'he-classic' },
   { id: 'stamsfrd', label: 'סת״ם ספרדי (וועליש)', file: 'StamSefaradCLM.ttf', cat: 'he-classic' },
+  // the same scribe's letters cut with straight lines and diamond-shaped yods (like hand-drawn parochet / tallit stencils)
+  { id: 'stamblock', label: 'סת״ם מרובע – קווים ישרים', file: 'StamAshkenazCLM.ttf', cat: 'he-classic', angular: 0.03, noTagin: true },
+  { id: 'stamblock2', label: 'סת״ם ספרדי מרובע – קווים ישרים', file: 'StamSefaradCLM.ttf', cat: 'he-classic', angular: 0.03, noTagin: true },
   { id: 'keter', label: 'כתר', file: 'KeterYG-Medium.ttf', cat: 'he-classic', bold: true, files: { 400: 'KeterYG-Medium.ttf', 700: 'KeterYG-Bold.ttf' } },
   { id: 'shofar', label: 'שופר', file: 'ShofarRegular.ttf', cat: 'he-classic', bold: true, files: { 400: 'ShofarRegular.ttf', 700: 'ShofarDemi-Bold.ttf' } },
   { id: 'davidclm', label: 'דוד קלאסי', file: 'DavidCLM-Medium.otf', cat: 'he-classic', bold: true, files: { 400: 'DavidCLM-Medium.otf', 700: 'DavidCLM-Bold.otf' } },
@@ -301,6 +304,14 @@ async function layoutCore(text, opts = {}) {
       const infos = buf.getGlyphInfos();
       const pos = buf.getGlyphPositions();
       const scale = 1 / f.upem; // em units
+      // letters without the small crowns (tagin): anything above the top of the letters is cut off, except the ל
+      let capTop = null;
+      if (fdef.noTagin && f.file === primary) {
+        const hg = f.font.nominalGlyph ? f.font.nominalGlyph(0x05e1) : 0; // ס (no crown, no tag)
+        const hp = hg ? f.font.glyphToPath(hg) : '';
+        if (hp) { let mx = -Infinity; for (const r of parseSvgPath(hp, 4)) for (const q of r) mx = Math.max(mx, q.y); capTop = -(mx * scale) - 0.01; }
+      }
+      const runText = run.chars.join('');
       for (let i = 0; i < infos.length; i++) {
         const gid = infos[i].codepoint;
         const path = gid ? f.font.glyphToPath(gid) : '';
@@ -309,7 +320,17 @@ async function layoutCore(text, opts = {}) {
           y: -(pos[i].yOffset + p.y) * scale,
         }))) : [];
         const adv = pos[i].xAdvance * scale;
-        glyphs.push({ rings, x0: penX, adv });
+        // "straight-line" styles: every curve becomes a few straight cuts (crisp, chiselled letters)
+        const ang = f.file === primary ? fdef.angular : 0;
+        let gr = rings;
+        if (capTop !== null && !'לך'.includes(runText.slice(infos[i].cluster, infos[i].cluster + 1))) {
+          const cut = capTop;
+          gr = gr.map((r) => r.map((q) => ({ x: q.x, y: Math.max(q.y, cut) })));
+          // rings that lay wholly above the letter (separate crowns) collapse to a line – drop them
+          gr = gr.filter((r) => { let a = Infinity, b = -Infinity; for (const q of r) { a = Math.min(a, q.y); b = Math.max(b, q.y); } return b - a > 0.004; });
+        }
+        if (ang) gr = gr.map((r) => simplifyRing(r, ang)).filter((r) => r.length >= 3);
+        glyphs.push({ rings: gr, x0: penX, adv });
         penX += adv + o.letterSpacing;
       }
     }
