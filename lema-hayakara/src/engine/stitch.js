@@ -384,7 +384,7 @@ export function stitchShape(shape, opt, start) {
   if (isSatin && kind !== 'fill' && (o.angle === undefined || o.angle === null) && o.turning !== false) {
     // continuous column along each stroke (default); the older piecewise satin only as a fallback
     // "continuous along the letter": heads and serifs stay part of the stroke's column, no separate pieces
-    const co = kind === 'column' && o.cutHeads === undefined ? { ...o, cutHeads: false } : o;
+    const co = kind === 'column' ? { ...o, cutHeads: o.cutHeads ?? false, continuous: true } : o;
     const sat = (o.classicSatin ? null : columnShape(shape, co)) || satinShape(shape, co);
     if (sat) {
       // all centre-line underlays first, then every satin column on top

@@ -451,6 +451,8 @@ export function columnShape(shape, o) {
 
   const toMm = (i) => ({ x: ox + ((i % w) + 0.5) * res, y: oy + (Math.floor(i / w) + 0.5) * res });
   const sp = Math.max(0.12, (o.satinSpacing || 0.4) / 2); // distance between crossings on the outer edge
+  // continuous mode reaches into wide heads, where the stitches fan out: sample the centre line finer
+  // so the fan stays dense on its outer edge
   const fine = Math.min(0.05, sp / 3);
   const pc = o.pullComp ?? 0.2;
   const satinMax = o.satinMax || 7.5;
@@ -552,8 +554,11 @@ export function columnShape(shape, o) {
     }
     const L = [], R = [];
     for (let i = 0; i < n; i++) {
-      const a = pts[ch.closed ? (((i - K) % n) + n) % n : Math.max(0, i - K)];
-      const b = pts[ch.closed ? (i + K) % n : Math.min(n - 1, i + K)];
+      // continuous mode: in a wide spot the stitch direction follows a longer stretch of the centre line,
+      // so long stitches stay parallel instead of fanning open into wedges
+      const Ki = o.continuous ? Math.max(K, Math.round((dv[i] * 2.2) / fine)) : K;
+      const a = pts[ch.closed ? (((i - Ki) % n) + n) % n : Math.max(0, i - Ki)];
+      const b = pts[ch.closed ? (i + Ki) % n : Math.min(n - 1, i + Ki)];
       let tx = b.x - a.x, ty = b.y - a.y;
       const ln = Math.hypot(tx, ty) || 1; tx /= ln; ty /= ln;
       const nx = -ty, ny = tx;
@@ -563,7 +568,9 @@ export function columnShape(shape, o) {
       const a2 = pts[ch.closed ? (((i - 2 * K) % n) + n) % n : Math.max(0, i - 2 * K)], b2 = pts[ch.closed ? (i + 2 * K) % n : Math.min(n - 1, i + 2 * K)];
       const t1x = c.x - a2.x, t1y = c.y - a2.y, t2x = b2.x - c.x, t2y = b2.y - c.y;
       const cosT = (t1x * t2x + t1y * t2y) / ((Math.hypot(t1x, t1y) * Math.hypot(t2x, t2y)) || 1);
-      const dLoc = Math.min(dv[i], Math.max(env[i] * 1.25, env[i] + 0.25));
+      // continuous mode: the column itself reaches the full local width (heads, serifs, corners)
+      // instead of leaving them to separate patches
+      const dLoc = o.continuous ? dv[i] * 1.15 : Math.min(dv[i], Math.max(env[i] * 1.25, env[i] + 0.25));
       const maxRay = Math.min(satinMax * 0.6, Math.max(0.45, dLoc * (cosT < 0.8 ? 1.75 : 1.35)));
       const march = (sx) => { let t = 0; const st = res * 0.5; while (t < maxRay && inside(c.x + nx * sx * (t + st), c.y + ny * sx * (t + st))) t += st; return t; };
       const tl = march(1), tr = march(-1);
@@ -571,9 +578,10 @@ export function columnShape(shape, o) {
       R.push({ x: c.x - nx * (tr + pc), y: c.y - ny * (tr + pc), d: tr });
     }
     // steady edges (the raster edge search jitters a little)
+    const smW = Math.max(3, Math.round(0.15 / fine));
     const sm = (arr) => arr.map((q, i) => {
       let sx = 0, sy = 0, c = 0;
-      for (let k2 = -3; k2 <= 3; k2++) { const j = ch.closed ? (((i + k2) % n) + n) % n : Math.max(0, Math.min(n - 1, i + k2)); sx += arr[j].x; sy += arr[j].y; c++; }
+      for (let k2 = -smW; k2 <= smW; k2++) { const j = ch.closed ? (((i + k2) % n) + n) % n : Math.max(0, Math.min(n - 1, i + k2)); sx += arr[j].x; sy += arr[j].y; c++; }
       return { x: sx / c, y: sy / c, d: q.d };
     });
     const Ls = sm(L), Rs = sm(R);
@@ -600,7 +608,7 @@ export function columnShape(shape, o) {
         // last crossing on this side, so this stitch stops two thirds of the way across
         const innerMove = leftSide ? Math.hypot(L[i].x - L[prev].x, L[i].y - L[prev].y) : Math.hypot(R[i].x - R[prev].x, R[i].y - R[prev].y);
         const outerMove = leftSide ? Math.hypot(R[i].x - R[prev].x, R[i].y - R[prev].y) : Math.hypot(L[i].x - L[prev].x, L[i].y - L[prev].y);
-        if (innerMove < outerMove * 0.35 && k % 4 === 2) {
+        if (!o.continuous && innerMove < outerMove * 0.35 && k % 4 === 2) {
           const other = leftSide ? R[i] : L[i];
           pnt = { x: other.x + (pnt.x - other.x) * 0.66, y: other.y + (pnt.y - other.y) * 0.66 };
         }
@@ -620,6 +628,21 @@ export function columnShape(shape, o) {
           }
         }
       }
+      // continuous mode: where this side's edge jumped (a wide head's corner), the stitches would open into a
+      // wedge – fan a few extra stitches from the other side's last point into the gap, ends kept inside
+      if (o.continuous && o.fanFill === true && zig.length >= 2) {
+        const A = zig[zig.length - 2], B = zig[zig.length - 1];
+        const gapLen = Math.hypot(pnt.x - A.x, pnt.y - A.y);
+        const extra = Math.min(4, Math.floor(gapLen / (sp * 2.2)));
+        for (let q = 1; q <= extra; q++) {
+          const f = q / (extra + 1);
+          let x = A.x + (pnt.x - A.x) * f, y = A.y + (pnt.y - A.y) * f;
+          // pull the end back toward B until it is inside the letter
+          for (let g = 0; g < 40 && !inside(x, y); g++) { x += (B.x - x) * 0.06; y += (B.y - y) * 0.06; }
+          if (!inside(x, y) || Math.hypot(x - B.x, y - B.y) < 0.4) continue;
+          zig.push({ x, y }, { x: B.x + (pnt.x - B.x) * 0.02, y: B.y + (pnt.y - B.y) * 0.02 });
+        }
+      }
       zig.push({ x: pnt.x, y: pnt.y });
       prev = i;
     }
@@ -634,7 +657,8 @@ export function columnShape(shape, o) {
   // every main column gets its own centre underlay, sewn just before it
   const longest = Math.max(0, ...cand.map((c) => c.len));
   for (const c of cand) {
-    if (!c.closed && cand.length > 1 && c.len < Math.min(width * 2.2, longest * 0.6)) spurs.push(c.zig);
+    if (o.continuous && !c.closed && cand.length > 1 && c.len < width * 0.9) continue; // a tiny wedge at a joint: the columns cover it
+    if (!o.continuous && !c.closed && cand.length > 1 && c.len < Math.min(width * 2.2, longest * 0.6)) spurs.push(c.zig);
     else { runs.push(c.zig); centres.push(c.centre); }
   }
   if (!runs.length && spurs.length) { pushAll(runs, spurs.splice(0)); runs.forEach(() => centres.push(null)); }
@@ -655,6 +679,6 @@ export function columnShape(shape, o) {
     gapCount = 0;
     for (let i = 0; i < w * h; i++) { gapMask[i] = mask[i] && odt[i] <= r + 1.5 ? 1 : 0; gapCount += gapMask[i]; }
   }
-  if (gapCount * res * res > 0.4) gaps = shapesFromMask(gapMask, w, h, res, ox, oy, { smooth: 1, minAreaMm2: 1.2, simplify: 0.5 });
+  if (gapCount * res * res > (o.continuous ? 1.5 : 0.4)) gaps = shapesFromMask(gapMask, w, h, res, ox, oy, { smooth: 1, minAreaMm2: 1.2, simplify: 0.5 });
   return { runs, underlays, gaps, dirs, spurs, centres };
 }
