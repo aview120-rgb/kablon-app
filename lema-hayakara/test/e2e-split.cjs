@@ -1,0 +1,60 @@
+// Multi-hooping dialog: a design wider than the hoop -> parts that fit, draggable cut lines, files per part, placement sheet.
+const { chromium } = require('playwright');
+const fs = require('fs');
+const base = process.argv[2] || 'http://localhost:4181/';
+const out = process.argv[3] || '/tmp/claude-0/shots-split';
+fs.mkdirSync(out, { recursive: true });
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 412, height: 900 }, acceptDownloads: true });
+  const p = await ctx.newPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await p.goto(base);
+  await p.click('[data-start=text]');
+  await p.fill('#tv', 'לאמא היקרה');
+  await p.fill('#th', '6');
+  await p.click('#ok');
+  await p.waitForFunction(() => window.__lema.compiled && window.__lema.compiled.blocks.length > 0, null, { timeout: 60000 });
+  await p.click('[data-tab=size]');
+  await p.click('#splitBtn');
+  await p.waitForFunction(() => window.__lemaSplit && window.__lemaSplit.split, null, { timeout: 60000 });
+  await p.selectOption('#spHoop', 'r150');
+  await p.waitForTimeout(400);
+  await p.waitForFunction(() => window.__lemaSplit.split && window.__lemaSplit.split.parts.length > 1, null, { timeout: 60000 });
+  await p.waitForTimeout(300);
+  let s = await p.evaluate(() => ({ n: window.__lemaSplit.split.parts.length, fits: window.__lemaSplit.split.parts.map((q) => q.fits), xs: window.__lemaSplit.xs.slice() }));
+  console.log('parts', s.n, 'fits', s.fits.join(','), 'cuts', s.xs.map((x) => x.toFixed(1)).join(' '));
+  if (s.fits.some((f) => !f)) throw new Error('a part does not fit the hoop');
+  await p.locator('.split-stage').scrollIntoViewIfNeeded();
+  await p.screenshot({ path: out + '/dialog.png', fullPage: false });
+  // drag the first cut line 4 mm to the left
+  const g = await p.evaluate(() => {
+    const cv = document.querySelector('#spCv'), r = cv.getBoundingClientRect();
+    const sp = window.__lemaSplit.split; const X = sp.X;
+    const s = Math.min((r.width - 20) / (X[X.length - 1] - X[0]), (r.height - 20) / (sp.Y[sp.Y.length - 1] - sp.Y[0]));
+    const ox = (r.width - (X[X.length - 1] - X[0]) * s) / 2 - X[0] * s;
+    return { x: r.left + ox + window.__lemaSplit.xs[0] * s, y: r.top + r.height / 2, s };
+  });
+  await p.mouse.move(g.x, g.y); await p.mouse.down();
+  for (let k = 1; k <= 8; k++) await p.mouse.move(g.x - k * (4 * g.s) / 8, g.y);
+  await p.mouse.up();
+  await p.waitForFunction((old) => window.__lemaSplit.split && Math.abs(window.__lemaSplit.xs[0] - old) > 2, s.xs[0], { timeout: 60000 });
+  const moved = await p.evaluate(() => window.__lemaSplit.xs[0]);
+  console.log('cut moved', s.xs[0].toFixed(1), '->', moved.toFixed(1));
+  // save all parts
+  const downloads = [];
+  p.on('download', (d) => downloads.push(d.suggestedFilename()));
+  await p.click('#spSave');
+  await p.waitForTimeout(2500);
+  console.log('files', downloads.join(' | '));
+  if (downloads.length !== s.n) throw new Error('expected one file per part');
+  await p.click('#spSheet');
+  await p.waitForSelector('#spSheetImg');
+  const sheet = await p.$eval('#spSheetImg', (img) => img.src);
+  fs.writeFileSync(out + '/sheet.png', Buffer.from(sheet.split(',')[1], 'base64'));
+  console.log('errors', errors);
+  await b.close();
+  if (errors.length) process.exit(1);
+})().catch((e) => { console.error(e); process.exit(1); });

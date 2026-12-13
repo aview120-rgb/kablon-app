@@ -1,0 +1,44 @@
+// A letter given another colour stays part of its word: moves, re-typesets and deletes with it.
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 412, height: 860 } });
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.goto('http://localhost:4173/');
+  await p.click('[data-start=text]');
+  await p.fill('#tv', 'שלום');
+  await p.click('#ok');
+  await p.waitForFunction(() => window.__lema.compiled && window.__lema.compiled.blocks.length > 0, null, { timeout: 30000 });
+  await p.evaluate(() => window.__lema.selectFirst());
+  await p.waitForSelector('#selBar [data-sa=color]');
+  await p.$eval('#selBar [data-sa=color]', (el) => { el.value = '#cc1122'; el.dispatchEvent(new Event('change')); });
+  await p.waitForTimeout(800);
+  const st1 = await p.evaluate(() => window.__lema.project.objects.map((o) => ({ id: o.id, type: o.type, color: o.color, n: o.shapes.length, linkTo: o.linkTo || null })));
+  console.log('after recolour', JSON.stringify(st1));
+  if (st1.length !== 2 || st1[1].linkTo !== st1[0].id) throw new Error('letter not linked');
+  const cy = () => p.evaluate(() => window.__lema.project.objects.map((o) => { let y = 0, n = 0; for (const s of o.shapes) for (const q of s.outer) { y += q.y; n++; } return +(y / n).toFixed(2); }));
+  const before = await cy();
+  await p.click('#ndStep [data-st="5"]');
+  await p.click('[data-nd="0,1"]');
+  await p.waitForTimeout(700);
+  const after = await cy();
+  console.log('moved', before, '->', after);
+  if (Math.abs(after[0] - before[0] - 5) > 0.01 || Math.abs(after[1] - before[1] - 5) > 0.01) throw new Error('word and letter did not move together');
+  // re-typeset in another font: the coloured letter keeps its colour
+  await p.click('[data-sa=close]');
+  await p.click('#btnSelect');
+  await p.click('[data-tab=text]');
+  await p.click('[data-edit]');
+  await p.click('.font-card[data-f=heebo]');
+  await p.click('#ok');
+  await p.waitForTimeout(2500);
+  const st2 = await p.evaluate(() => window.__lema.project.objects.map((o) => ({ type: o.type, color: o.color, n: o.shapes.length, font: o.text && o.text.font })));
+  console.log('after font change', JSON.stringify(st2));
+  if (st2.length !== 2 || st2[1].color !== '#cc1122' || st2[0].font !== 'heebo') throw new Error('colour lost on re-typeset');
+  const blocks = await p.evaluate(() => window.__lema.compiled.blocks.map((b) => b.color));
+  console.log('blocks', blocks);
+  console.log('errors', errors);
+  await b.close();
+  if (errors.length) process.exit(1);
+})().catch((e) => { console.error(e); process.exit(1); });
