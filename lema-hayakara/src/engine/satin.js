@@ -109,6 +109,18 @@ export function branches(skel, w, h) {
   return paths;
 }
 
+// distance (in pixels) from each pixel to the nearest set pixel of `core`; the area outside the
+// raster counts as far away (a plain distance transform would treat the border as a core pixel)
+function distToCore(core, w, h, pad) {
+  const W = w + 2 * pad, H = h + 2 * pad;
+  const inv = new Uint8Array(W * H).fill(1);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (core[y * w + x]) inv[(y + pad) * W + x + pad] = 0;
+  const d = distanceTransform(inv, W, H);
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + x] = d[(y + pad) * W + x + pad];
+  return out;
+}
+
 function smoothPts(pts, rad, closed) {
   const n = pts.length;
   if (n < 3) return pts;
@@ -222,7 +234,7 @@ export function satinShape(shape, o) {
     if (pts.length < 2) continue;
     // extend open ends along the tangent so stroke tips are covered
     if (!p.closed) {
-      const ext = (endIdx, prevIdx) => {
+      const ext = (endIdx, prevIdx, corner) => {
         const e = pts[endIdx], q = pts[prevIdx];
         let dx = e.x - q.x, dy = e.y - q.y;
         const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
@@ -310,9 +322,7 @@ export function satinShape(shape, o) {
     const core = new Uint8Array(w * h);
     for (let i = 0; i < w * h; i++) core[i] = gdt[i] >= r ? 1 : 0;
     // grow the cores back (dilate by r + a little overlap into the columns)
-    const inv = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) inv[i] = core[i] ? 0 : 1;
-    const odt = distanceTransform(inv, w, h);
+    const odt = distToCore(core, w, h, Math.ceil(r + 3));
     gapCount = 0;
     for (let i = 0; i < w * h; i++) { gapMask[i] = mask[i] && odt[i] <= r + 1.5 / 1 ? 1 : 0; gapCount += gapMask[i]; }
   }
@@ -496,15 +506,91 @@ export function columnShape(shape, o) {
         }
       }
     };
+  // sharp corners of the outline (turning more than ~65° within half a millimetre)
+  const sharpPts = [];
+  if (o.continuous) {
+    for (const ring of [shape.outer, ...shape.holes]) {
+      const rs = resample(ring, 0.08, true), m = rs.length, s = 4;
+      if (m < 2 * s + 2) continue;
+      for (let i = 0; i < m; i++) {
+        const a = rs[(i - s + m) % m], c = rs[i], b = rs[(i + s) % m];
+        const d1x = c.x - a.x, d1y = c.y - a.y, d2x = b.x - c.x, d2y = b.y - c.y;
+        const cs = (d1x * d2x + d1y * d2y) / ((Math.hypot(d1x, d1y) * Math.hypot(d2x, d2y)) || 1);
+        if (cs < 0.42) sharpPts.push(c);
+      }
+    }
+  }
   const runs = [], underlays = [], dirs = [], spurs = [], centres = [], cand = [];
   for (const ch of chains) {
-    if (ch.px.length < 3) continue;
-    let pts = ch.px.map(toMm);
-    pts = smoothPts(pts, Math.max(2, Math.round((width * 0.45) / res)), ch.closed);
-    pts = smoothPts(pts, Math.max(2, Math.round((width * 0.3) / res)), ch.closed);
-    pts = resample(pts, fine, ch.closed);
+    let pts;
+    if (ch.pre) pts = ch.pre;
+    else {
+      if (ch.px.length < 3) continue;
+      pts = ch.px.map(toMm);
+      pts = smoothPts(pts, Math.max(2, Math.round((width * 0.45) / res)), ch.closed);
+      pts = smoothPts(pts, Math.max(2, Math.round((width * 0.3) / res)), ch.closed);
+      pts = resample(pts, fine, ch.closed);
+    }
     if (pts.length < 3) continue;
-    let blobStart = false, blobEnd = false;
+    // continuous mode: a sharp corner between two long strokes (the top of a 5, the joint of a 7) is not
+    // turned with a fan of crossing stitches – the first stroke runs into the corner, the next one starts
+    // at its edge, each a clean straight column
+    if (o.continuous && !ch.closed) {
+      const n0 = pts.length, M = Math.max(4, Math.round((width * 0.8) / fine));
+      const turnAt = (i, m) => {
+        const a = pts[i - m], c = pts[i], b = pts[i + m];
+        const d1x = c.x - a.x, d1y = c.y - a.y, d2x = b.x - c.x, d2y = b.y - c.y;
+        return (d1x * d2x + d1y * d2y) / ((Math.hypot(d1x, d1y) * Math.hypot(d2x, d2y)) || 1);
+      };
+      const minSeg = Math.round((width * 1.0) / fine);
+      let best = -1, bestCos = 0.42;
+      for (let i = Math.max(M, minSeg); i < n0 - Math.max(M, minSeg); i++) {
+        const c1 = turnAt(i, M);
+        if (c1 >= bestCos) continue;
+        // a real corner: the turn is all in one spot, not a round bowl that keeps turning
+        const m2 = Math.min(2 * M, i, n0 - 1 - i);
+        const a1 = Math.acos(Math.max(-1, Math.min(1, c1))), a2 = Math.acos(Math.max(-1, Math.min(1, turnAt(i, m2))));
+        if (m2 > M && a2 > a1 * 1.35) continue;
+        // and the outline really has a sharp corner there (a bowl's inner edge is round)
+        const c = pts[i], rr = (dtAt(c.x, c.y) * 1.15) ** 2;
+        if (!sharpPts.some((q) => (q.x - c.x) ** 2 + (q.y - c.y) ** 2 <= rr)) continue;
+        best = i; bestCos = c1;
+      }
+      if (best > 0) {
+        // the stroke that points into the outer corner runs right into it; the other starts at its edge,
+        // so the corner is covered once, not twice with crossing stitches
+        const reach = (from, toward) => {
+          const e = pts[from], q = pts[toward];
+          let dx = e.x - q.x, dy = e.y - q.y;
+          const L0 = Math.hypot(dx, dy) || 1; dx /= L0; dy /= L0;
+          let t = 0;
+          while (t < width * 3 && inside(e.x + dx * (t + fine), e.y + dy * (t + fine))) t += fine;
+          return t;
+        };
+        const rA = reach(best, Math.max(0, best - M)), rB = reach(best, Math.min(n0 - 1, best + M));
+        const aWins = rA >= rB;
+        // both pieces stop short of the rounded-off turn and run straight from there: the winner straight
+        // out into the corner, the other from the winner's edge
+        const hb = Math.round((width * 0.45) / fine);
+        // the other stroke starts where it leaves the winner's column (its axis, straight on to the corner)
+        const wEnd = aWins ? best - hb : best + hb, wIn = aWins ? Math.max(0, best - hb - M) : Math.min(n0 - 1, best + hb + M);
+        const ax = pts[wEnd].x - pts[wIn].x, ay = pts[wEnd].y - pts[wIn].y, aL = Math.hypot(ax, ay) || 1;
+        const hwA = dtAt(pts[wIn].x, pts[wIn].y);
+        const off = (q) => Math.abs(((q.x - pts[wEnd].x) * ay - (q.y - pts[wEnd].y) * ax) / aL);
+        let cut = best;
+        if (aWins) { while (cut < n0 - 4 && off(pts[cut]) < hwA * 0.95) cut++; }
+        else { while (cut > 3 && off(pts[cut]) < hwA * 0.95) cut--; }
+        if (aWins) {
+          chains.push({ pre: pts.slice(0, wEnd + 1), closed: false, startTip: ch.startTip, endTip: true, cornerEnd: true });
+          chains.push({ pre: pts.slice(cut), closed: false, startTip: false, endTip: ch.endTip, keepStart: true });
+        } else {
+          chains.push({ pre: pts.slice(0, cut + 1), closed: false, startTip: ch.startTip, endTip: false, keepEnd: true });
+          chains.push({ pre: pts.slice(wEnd), closed: false, startTip: true, endTip: ch.endTip, cornerStart: true });
+        }
+        continue;
+      }
+    }
+    let blobStart = false, blobEnd = false, headN = 0, tailN = 0;
     if (!ch.closed) {
       // a stroke that ends in a wide head (flag / serif ball, e.g. the top of a bold ש or ם): the column
       // stops where the head begins and the head itself is filled separately – no fan of crossing stitches
@@ -532,21 +618,21 @@ export function columnShape(shape, o) {
       // an end that runs into another stroke stops at that stroke's edge instead of crossing it
       const trim = (fromStart) => {
         const e = fromStart ? pts[0] : pts[pts.length - 1];
-        const cut = dtAt(e.x, e.y) * 0.8;
+        const cut = dtAt(e.x, e.y) * (o.continuous ? 1.15 : 0.8);
         let acc = 0;
         if (fromStart) { let i = 1; while (i < pts.length - 3 && acc < cut) { acc += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); i++; } pts = pts.slice(i - 1); }
         else { let i = pts.length - 2; while (i > 2 && acc < cut) { acc += Math.hypot(pts[i].x - pts[i + 1].x, pts[i].y - pts[i + 1].y); i--; } pts = pts.slice(0, i + 2); }
       };
-      if (!ch.startTip) trim(true);
-      if (!ch.endTip) trim(false);
+      if (!ch.startTip && !ch.keepStart) trim(true);
+      if (!ch.endTip && !ch.keepEnd) trim(false);
       if (pts.length < 3) continue;
       // reach right into the stroke tips
-      const ext = (endIdx, prevIdx) => {
+      const ext = (endIdx, prevIdx, corner) => {
         const e = pts[endIdx], q = pts[prevIdx];
         let dx = e.x - q.x, dy = e.y - q.y;
         const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
         const add = [];
-        const maxExt = Math.max(0.3, dtAt(e.x, e.y) * 1.8);
+        const maxExt = Math.max(0.3, dtAt(e.x, e.y) * 1.8) + (corner ? width : 0);
         for (let t = fine; t <= maxExt; t += fine) {
           const x = e.x + dx * t, y = e.y + dy * t;
           if (!inside(x, y)) break;
@@ -555,15 +641,22 @@ export function columnShape(shape, o) {
         return add;
       };
       const k = Math.min(pts.length - 1, Math.max(6, Math.round((width * 0.6) / fine)));
-      const head = ch.startTip && !blobStart ? ext(0, k).reverse() : [];
-      const tail = ch.endTip && !blobEnd ? ext(pts.length - 1, pts.length - 1 - k) : [];
+      const head = ch.startTip && !blobStart ? ext(0, k, ch.cornerStart).reverse() : [];
+      const tail = ch.endTip && !blobEnd ? ext(pts.length - 1, pts.length - 1 - k, ch.cornerEnd) : [];
       pts = head.concat(pts, tail);
+      headN = head.length; tailN = tail.length;
     }
     const n = pts.length;
     const K = Math.max(4, Math.round((width * 0.55) / fine));
     // local stroke half-width: the smaller of the thinnest spot just before and just after each point,
     // so a blob (junction triangle, wide corner) never makes the stitches there longer than the stroke itself
     const dv = pts.map((q) => dtAt(q.x, q.y));
+    // continuous mode: the stretch reaching into a tip or a corner keeps the stroke's own width (the rays still
+    // stop at the outline), so square ends and corners are filled right out
+    if (o.continuous) {
+      for (let i = 0; i < headN && headN < n; i++) dv[i] = Math.max(dv[i], dv[headN]);
+      for (let i = n - tailN; i < n && tailN < n; i++) dv[i] = Math.max(dv[i], dv[n - 1 - tailN]);
+    }
     const env = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const W = Math.max(4, Math.round((dv[i] * 2.5) / fine));
@@ -702,9 +795,7 @@ export function columnShape(shape, o) {
     const r = Math.max(1.5, 0.35 / res);
     const core = new Uint8Array(w * h);
     for (let i = 0; i < w * h; i++) core[i] = gdt[i] >= r ? 1 : 0;
-    const inv = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) inv[i] = core[i] ? 0 : 1;
-    const odt = distanceTransform(inv, w, h);
+    const odt = distToCore(core, w, h, Math.ceil(r + 3));
     gapCount = 0;
     for (let i = 0; i < w * h; i++) { gapMask[i] = mask[i] && odt[i] <= r + 1.5 ? 1 : 0; gapCount += gapMask[i]; }
   }
