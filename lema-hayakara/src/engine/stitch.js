@@ -383,7 +383,9 @@ export function stitchShape(shape, opt, start) {
   }
   if (isSatin && kind !== 'fill' && (o.angle === undefined || o.angle === null) && o.turning !== false) {
     // continuous column along each stroke (default); the older piecewise satin only as a fallback
-    const sat = (o.classicSatin ? null : columnShape(shape, o)) || satinShape(shape, o);
+    // "continuous along the letter": heads and serifs stay part of the stroke's column, no separate pieces
+    const co = kind === 'column' && o.cutHeads === undefined ? { ...o, cutHeads: false } : o;
+    const sat = (o.classicSatin ? null : columnShape(shape, co)) || satinShape(shape, co);
     if (sat) {
       // all centre-line underlays first, then every satin column on top
       if (sat.underlays.length) {
@@ -412,7 +414,7 @@ export function stitchShape(shape, opt, start) {
             let bd = Infinity;
             for (const d of sat.dirs) { const dd = (d.x - cx) ** 2 + (d.y - cy) ** 2; if (dd < bd) { bd = dd; ang = d.ang; } }
           }
-          const wide = g.width && g.width > 2.2;
+          const wide = kind !== 'column' && g.width && g.width > 2.2;
           pushAll(patches, fillShape(g, wide ? { ...o, mode: 'tatami', angle: ang, pullComp: 0.1 } : { ...o, mode: 'satin', angle: ang, spacing: o.satinSpacing, pullComp: 0.1 }));
         }
       }
