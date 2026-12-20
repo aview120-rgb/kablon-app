@@ -395,6 +395,7 @@ export function lineArt(img, opts = {}) {
       for (let i = 0; i < W * H; i++) if (solid[i]) { if (comps[lab[i]].n < minPx) solid[i] = 0; else solidCount++; }
     }
   }
+  const solidAll = o.graph ? solid.slice() : null;
   // skeleton of the lines
   let skel = thin(grown, W, H);
   for (let i = 0; i < W * H; i++) if (solid[i]) skel[i] = 0; // no lines inside solid areas
@@ -664,7 +665,13 @@ export function lineArt(img, opts = {}) {
   // density: line length per cm² – a very dense drawing should be made bigger
   const areaCm2 = (o.widthMm * heightMm) / 100;
   const density = sewnLen / 10 / Math.max(1, areaCm2); // cm of line per cm²
+  // the drawing itself as clean vectors (centre lines + solid areas), for a redrawn picture
+  const graph = o.graph ? {
+    lines: edges.filter((e) => !e.bridge).map((e) => e.pts),
+    solids: solidAll ? shapesFromMask(solidAll, W, H, res, ox, oy, { smooth: 1, minAreaMm2: 0.05, simplify: 0.05 }) : [],
+  } : undefined;
   return {
+    graph,
     objects, widthMm: o.widthMm, heightMm,
     stats: { stitches: points.length, jumps, trims, sewnMm: Math.round(sewnLen), travelMm: Math.round(travelLen), density: +density.toFixed(2), parts: comps.length, removedPx: cleaned.removed },
   };
