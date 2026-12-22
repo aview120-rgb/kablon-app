@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="he" dir="rtl"><head><meta charset="utf-8">
 <title>תעלומת העוגה הנעלמת</title>
-<meta name="claude:search" content="A Hebrew detective escape game for children, played on a phone. A parent enters the child's name and two friends, and the child solves five puzzles to find a missing birthday cake, ending with a personal certificate. The first puzzle is free, then a sample order form. Red and yellow illustrated party room. Also known as a digital escape room or mystery game.">
+<meta name="claude:search" content="A Hebrew detective escape game for children, played on a phone. A parent enters the child's name and two friends, and the child solves five puzzles to find a missing birthday cake, ending with a personal certificate. The first puzzle is free. Red and yellow illustrated party room. Also known as a digital escape room or mystery game.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Secular+One&family=Rubik:wght@400;600&display=swap">
+<link rel="stylesheet" href="/fonts/fonts.css">
 <style>
 :root{color-scheme:light;--red:#c9342c;--deep:#4a0f16;--cream:#fff3e6;--sun:#ffcf33;--ink:#2b0b10}
 *{box-sizing:border-box;min-width:0}
@@ -36,8 +36,11 @@ button.q{background:none;box-shadow:none;text-decoration:underline;font:16px Rub
 .cert b{display:block;font:400 clamp(34px,10vw,54px)/1.2 "Secular One",Rubik,sans-serif;color:var(--red);overflow-wrap:anywhere}
 .price{font:400 42px/1 "Secular One",Rubik,sans-serif;color:var(--red)}
 pre{white-space:pre-wrap;font:16px/1.6 Rubik,Arial,sans-serif;margin:0;overflow-wrap:anywhere}
+footer{background:var(--deep);padding:18px 20px;text-align:center}footer a{color:#fff}
+.ck{display:flex;gap:10px;font-weight:400}.ck input{width:24px;min-height:24px;flex:none;margin:2px 0 0}
 .small{font-size:14px}
 </style></head><body><main id="app"></main>
+<footer><a href="/legal.html">תנאים, ביטול עסקה, פרטיות ונגישות</a></footer>
 <script>
 {
 const app=document.getElementById('app'),KEY='detective-cake-v1';
@@ -63,22 +66,13 @@ ${cup(75)}${cup(120)}${cup(165)}
 ${gift(492,340,78,72,'#1c8c95')}${gift(470,386,50,38,'#c9342c')}
 </svg>`;
 
-const ABC='אבגדהוזחטיכלמנסעפצקרשת';
-const shift=(w,n)=>[...w].map(c=>ABC[(ABC.indexOf(c)+n)%22]).join('');
+const val=v=>typeof v==='function'?v():v;
+let full=false;
 const norm=s=>s.trim().replace(/[\s"'.]/g,'').replace(/[ךםןףץ]/g,c=>({ך:'כ',ם:'מ',ן:'נ',ף:'פ',ץ:'צ'}[c]));
 
-const steps=[
+let steps=[
  {t:'המקרר הנעול',html:()=>`<p>${e(S.name)}, ${g('הבלש הראשי','הבלשית הראשית')}! חוזרים מהחצר והצלחת ריקה. העוגה נעלמה, ועל המקרר תלוי מנעול.</p>${art}<div class="note" style="margin-top:16px"><h3>הפתק שעל המנעול</h3>${hard()?'קודם: מספר הבלונים כפול מספר הכוסות.<br>ומיד אחר כך: מספר המתנות.':'קודם: כמה בלונים?<br>אחר כך: כמה כוסות?<br>ובסוף: כמה מתנות?'}</div>`,
-  ask:'מה הקוד בן 3 הספרות?',num:1,ok:()=>hard()?'152':'532',hint:()=>hard()?'5 כפול 3, ואחרי התוצאה כותבים את מספר המתנות.':'מתחילים מהבלונים. יש 5 בלונים.',win:'המנעול נפתח! בתוך המקרר מחכה פתק מוזר.'},
- {t:'הפתק הסודי',html:()=>`<p>במקרר אין עוגה, רק מילה שנראית כמו ג׳יבריש:</p><div class="note big">${shift('בגינה',hard()?2:1)}</div><p>${hard()?'מי שכתב את הפתק הזיז כל אות שני מקומות קדימה באלף־בית.':'מי שכתב את הפתק החליף כל אות באות שבאה אחריה באלף־בית.'} צריך ללכת אחורה!</p><p class="note" style="text-align:center">א ב ג ד ה ו ז ח ט י כ ל מ נ ס ע פ צ ק ר ש ת</p>`,
-  ask:'איפה ממשיכים לחפש?',ok:()=>'בגינה',hint:()=>'האות הראשונה היא ב׳.',win:'נכון! רצים לגינה.'},
- {t:'המחסן בגינה',html:()=>`<p>ליד המחסן נשמעת צעקה של ${e(S.f1)}: ״יש פה עקבות של מגפיים!״ על דלת המחסן כתובים מספרים, והאחרון נמחק.</p><div class="note big" dir="ltr">${hard()?'1 1 2 3 5 8 ?':'3 6 9 12 ?'}</div>`,
-  ask:'מה המספר החסר?',num:1,ok:()=>hard()?'13':'15',hint:()=>hard()?'מחברים את שני המספרים האחרונים.':'בכל פעם מוסיפים אותו מספר.',win:'הדלת נפתחת. בפנים יש שלושה רמזים!'},
- {t:'מי לקח את העוגה?',html:()=>`<div class="note"><h3>מה מצאנו במחסן</h3>פירורים: מי שלקח <b>אוכל שוקולד</b>.<br>עקבות: מי שלקח <b>נעל מגפיים</b>.<br>שעון שנעצר: זה קרה <b>בשעה 17:00</b>.</div><p>רק אחד מתאים לכל שלושת הרמזים. את מי לחקור?</p>`,
-  pick:()=>[[S.f1,'שוקולד: כן. נעליים: ספורט. בשעה 17:00: כאן.'],[S.f2,'שוקולד: לא. נעליים: מגפיים. בשעה 17:00: כאן.'],['סבתא רותי','שוקולד: כן. נעליים: מגפיים. הלכה הביתה בשעה 16:00.'],['מר לוי השכן','שוקולד: כן. נעליים: מגפיים. בשעה 17:00: כאן.'],['דודה מיכל','שוקולד: לא. נעליים: סנדלים. בשעה 17:00: כאן.']],
-  ok:()=>'3',hint:()=>'סבתא רותי כבר הלכה לפני שזה קרה.',win:'מר לוי מחייך ומוציא מכתב מהכיס.'},
- {t:'המכתב של מר לוי',html:()=>`<div class="note">אהבתי את העוגה, אבל היא נראתה לי עצובה.<br>רצתי הביתה להביא לה קישוטים.<br>ועכשיו היא הכי יפה בשכונה!<br>נשאר רק למצוא איפה החבאתי אותה.</div><p>התשובה מסתתרת בתוך המכתב. ${g('תסתכל','תסתכלי')} טוב על תחילת כל שורה.</p>`,
-  ask:'איפה העוגה?',ok:()=>'ארונ',hint:()=>'קוראים רק את האות הראשונה בכל שורה, מלמעלה למטה.',win:''}
+  ask:'מה הקוד בן 3 הספרות?',num:1,ok:()=>hard()?'152':'532',hint:()=>hard()?'5 כפול 3, ואחרי התוצאה כותבים את מספר המתנות.':'מתחילים מהבלונים. יש 5 בלונים.',win:'המנעול נפתח! בתוך המקרר מחכה פתק מוזר.'}
 ];
 
 function draw(){
@@ -100,40 +94,42 @@ function home(){
   go({name:v('name'),girl:v('girl'),age:v('age'),f1:v('f1'),f2:v('f2'),view:'play',step:0,hints:0,start:Date.now(),end:0})});
 }
 function play(){
- const p=steps[S.step];
- app.innerHTML=`<div class="sheet"><div class="in"><div class="bar" role="img" aria-label="חידה ${S.step+1} מתוך ${steps.length}">${steps.map((_,i)=>`<i class="${i<=S.step?'on':''}"></i>`).join('')}</div><h2>${p.t}</h2>${p.html()}
- ${p.pick?`<div class="sus">${p.pick().map((s,i)=>`<button data-i="${i}">${e(s[0])}<span>${s[1]}</span></button>`).join('')}</div>`
+ const p=steps[S.step];if(!p)return go({view:'order'});
+ app.innerHTML=`<div class="sheet"><div class="in"><div class="bar" role="img" aria-label="חידה ${S.step+1} מתוך 5">${[0,1,2,3,4].map(i=>`<i class="${i<=S.step?'on':''}"></i>`).join('')}</div><h2>${p.t}</h2>${val(p.html)}
+ ${p.pick?`<div class="sus">${val(p.pick).map((s,i)=>`<button data-i="${i}">${e(s[0])}<span>${s[1]}</span></button>`).join('')}</div>`
  :`<form id="a"><label>${p.ask}<input id="ans" autocomplete="off" ${p.num?'inputmode="numeric"':''}></label><button>לבדוק</button></form>`}
  <p class="msg" id="m" role="status"></p><button class="q" id="h">רמז</button></div></div>`;
  const m=document.getElementById('m');
  const check=a=>{
-  if(norm(a)!==p.ok()){m.className='msg bad';m.textContent='עוד לא. '+g('תסתכל','תסתכלי')+' שוב על הרמזים.';return}
-  if(S.step===steps.length-1)return go({view:'end',end:Date.now()});
+  if(norm(a)!==val(p.ok)){m.className='msg bad';m.textContent='עוד לא. '+g('תסתכל','תסתכלי')+' שוב על הרמזים.';return}
+  if(S.step===4)return go({view:'end',end:Date.now()});
   m.className='msg';m.textContent=p.win;
   const old=document.getElementById('a')||app.querySelector('.sus');old.innerHTML='<button type="button" id="n">ממשיכים</button>';
-  document.getElementById('h').remove();on('n',()=>go(S.step===0?{view:'order'}:{step:S.step+1}));document.getElementById('n').focus();
+  document.getElementById('h').remove();on('n',()=>go(S.step===0&&!full?{view:'order'}:{step:S.step+1}));document.getElementById('n').focus();
  };
  if(p.pick)app.querySelectorAll('.sus button').forEach(b=>b.addEventListener('click',()=>check(b.dataset.i)));
  else document.getElementById('a').addEventListener('submit',x=>{x.preventDefault();const i=document.getElementById('ans');if(i)check(i.value)});
- let used=false;on('h',()=>{if(!used){used=true;S.hints++;save()}m.className='msg';m.textContent=p.hint()});
+ let used=false;on('h',()=>{if(!used){used=true;S.hints++;save()}m.className='msg';m.textContent=val(p.hint)});
 }
-function order(){
- app.innerHTML=`<div class="sheet"><div class="in"><h2>${e(S.name)} ${g('פתח','פתחה')} את המנעול הראשון!</h2><p>נשארו עוד ארבע חידות, חשוד אחד שצריך לתפוס, ותעודת בלש אישית עם השם ${e(S.name)}.</p>
- <p><span class="price">29 ₪</span><br>תשלום אחד. אפשר לשחק שוב כמה שרוצים.</p>
- <form id="o"><label>השם שלך<input id="parent" autocomplete="name" required maxlength="40"></label><label>טלפון<input id="phone" type="tel" autocomplete="tel" required pattern="[0-9\\- ]{9,13}" title="מספר טלפון"></label><button>להזמין את המשחק המלא</button></form>
- <p class="small" style="margin-top:18px">זו גרסת דוגמה: ההזמנה לא נשלחת לאף אחד ולא נגבה כסף.</p></div></div>`;
- document.getElementById('o').addEventListener('submit',x=>{x.preventDefault();sentInfo={p:document.getElementById('parent').value,t:document.getElementById('phone').value};go({view:'sent'})});
+const api=(u,d)=>fetch(u,d&&{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)}).then(async r=>{const j=await r.json();if(!r.ok)throw Error(j.error);return j});
+async function order(){
+ const top=`<h2>${e(S.name)} ${g('פתח','פתחה')} את המנעול הראשון!</h2><p>במשחק המלא יש עוד ארבע חידות, חשוד אחד שצריך לתפוס, ותעודת בלש אישית עם השם ${e(S.name)}.</p>`;
+ app.innerHTML=`<div class="sheet"><div class="in">${top}</div></div>`;
+ let open=false,seller={};try{({open,seller}=await api('/api/config'))}catch{}
+ if(S.view!=='order')return;
+ const box=app.querySelector('.in');
+ if(!open){box.innerHTML=top+`<h3>המשחק המלא ייפתח בקרוב</h3><p>רוצים אותו? לחיצה אחת עוזרת לנו לדעת. לא צריך למלא פרטים.</p><button id="w">כן, הייתי רוצה לקנות</button><p class="msg" id="m" role="status"></p><button class="q" id="r">לשחק שוב מההתחלה</button>`;
+  on('w',()=>{api('/api/count',{event:'want'}).then(()=>{document.getElementById('w').remove();document.getElementById('m').textContent='תודה! רשמנו.'}).catch(()=>{document.getElementById('m').textContent='לא הצלחנו לרשום. אפשר לנסות שוב.'})});
+  on('r',()=>go({view:'home',step:0}));return}
+ box.innerHTML=top+`<p><span class="price">29 ₪</span><br>תשלום אחד. אפשר לשחק שוב ושוב במשך שנה.</p>
+ <form id="o"><label>השם שלך<input id="parent" autocomplete="name" required maxlength="40"></label><label>טלפון<input id="phone" type="tel" autocomplete="tel" required maxlength="13"></label><label class="ck"><input type="checkbox" id="agree" required><span>גילי 18 ומעלה, ואני מסכים/ה ל<a href="/legal.html" target="_blank">תנאים ולמדיניות הפרטיות</a></span></label><button>להזמין את המשחק המלא</button><p class="msg bad" id="m" role="status"></p></form>
+ <p class="small">אין חובה חוקית למסור את הפרטים, אבל בלעדיהם אי אפשר להזמין. הם ישמשו רק לטיפול בהזמנה ולהכנת המשחק. מוכר: ${e(seller.name)}, מס׳ ${e(seller.id)}, ${e(seller.address)}. ביטול תוך 14 יום בהחזר מלא: ${e(seller.contact)}.</p>`;
+ document.getElementById('o').addEventListener('submit',async x=>{x.preventDefault();const b=x.target.querySelector('button');b.disabled=true;
+  try{await api('/api/order',{parent:document.getElementById('parent').value,phone:document.getElementById('phone').value,name:S.name,girl:S.girl,age:S.age,f1:S.f1,f2:S.f2,agree:document.getElementById('agree').checked});go({view:'sent'})}
+  catch(z){b.disabled=false;document.getElementById('m').textContent=/[א-ת]/.test(z.message)?z.message:'ההזמנה לא נשלחה. בדקו את החיבור ונסו שוב.'}});
 }
-let sentInfo={p:'ישראלה',t:'055-5550123'};
 function sent(){
- app.innerHTML=`<div class="sheet"><div class="in"><h2>קיבלנו את ההזמנה</h2><p>כך זה ייראה ללקוח: ״נשלח אליך פרטי תשלום בהקדם, ואחרי התשלום המשחק ייפתח בקישור אישי.״</p>
- <div class="note"><h3>וכך תיראה ההודעה לבעל האתר</h3><pre>${e(`הזמנה חדשה: תעלומת העוגה, 29 ₪
-שם: ${sentInfo.p}
-טלפון: ${sentInfo.t}
-${g('הבלש','הבלשית')}: ${S.name}
-חברים: ${S.f1}, ${S.f2}
-רמה: ${hard()?'10 ומעלה':'7 עד 9'}`)}</pre></div><button id="c">להמשיך במשחק (רק בדוגמה)</button></div></div>`;
- on('c',()=>go({view:'play',step:1}));
+ app.innerHTML=`<div class="sheet"><div class="in"><h2>קיבלנו את ההזמנה</h2><p>נשלח אליך את פרטי התשלום בהקדם. אחרי התשלום יגיע קישור אישי למשחק המלא.</p></div></div>`;
 }
 function finish(){
  const min=Math.max(1,Math.round((S.end-S.start)/60000));
@@ -141,10 +137,17 @@ function finish(){
  <div class="cert">תעודת ${g('בלש ראשי','בלשית ראשית')}<b>${e(S.name)}</b>${g('פתר','פתרה')} את תעלומת העוגה הנעלמת<br>יחד עם ${e(S.f1)} ו${e(S.f2)}<br>${min===1?'בדקה אחת':`ב־${min} דקות`}, ${S.hints===0?'בלי שום רמז':S.hints===1?'עם רמז אחד':`עם ${S.hints} רמזים`}</div><button id="r">לשחק מההתחלה</button></div></div>`;
  on('r',()=>go({view:'home',step:0}));
 }
-const hot=window.claude?.hot;
-hot?.snapshot?.(()=>S);
-const boot=d=>{let o=d&&d.view?d:null;if(!o)try{o=JSON.parse(localStorage.getItem(KEY))}catch{}
- if(o&&typeof o==='object')S={...blank,...o};if(!steps[S.step])S={...blank};draw()};
-hot?.ready?hot.ready(boot):boot(hot?.data);
+async function boot(){
+ const id=location.pathname.match(/^\/g\/([\w-]+)$/)?.[1];
+ try{const o=JSON.parse(localStorage.getItem(KEY));if(o&&typeof o==='object')S={...blank,...o}}catch{}
+ if(id)try{
+  const o=await api('/api/game/'+id);steps=[steps[0],...o.steps];full=true;
+  if(S.id!==id)S={...blank,...o.game,id,view:'play',step:1,start:Date.now()};
+  if(S.view==='order'||S.view==='sent')S.view='play';
+ }catch{app.innerHTML='<div class="sheet"><div class="in"><h2>הקישור לא נפתח</h2><p>ייתכן שהתשלום עוד לא אושר. אפשר לנסות שוב בעוד כמה דקות.</p></div></div>';return}
+ else if(S.view==='end'||S.step>0)S={...blank};
+ draw();
+}
+boot();
 }
 </script></body></html>
