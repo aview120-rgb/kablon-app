@@ -1,4 +1,5 @@
 import {paidSteps} from './game.js';
+import {page as file} from './static.js';
 const e=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const json=(o,status=200)=>Response.json(o,{status,headers:{'cache-control':'no-store'}});
 const rnd=()=>crypto.randomUUID().replaceAll('-','');
@@ -50,6 +51,7 @@ export default{
  async fetch(req,env,ctx){
   const url=new URL(req.url),p=url.pathname,post=req.method==='POST';let m;
   try{
+   if(req.method==='GET'||req.method==='HEAD'){const f=file(p);if(f)return f}
    if(p==='/api/config')return json({open:isOpen(env),seller:seller(env)});
    if(p==='/api/order'&&post)return await order(req,env,ctx,url);
    if(p==='/api/count'&&post){const b=await req.json().catch(()=>null);if(b?.event!=='want')return json({error:'bad'},400);await count(env,'want');return json({ok:true})}
@@ -59,7 +61,7 @@ export default{
     const game=JSON.parse(o.game);return json({game,steps:paidSteps(game)});
    }
    if(m=p.match(/^\/ok\/(\w+)\/(\w+)$/))return await confirm(req,env,url,m[1],m[2]);
-   if(/^\/g\/\w+$/.test(p))return env.ASSETS?env.ASSETS.fetch(new URL('/',url)):json({error:'assets'},500);
+   if(/^\/g\/\w+$/.test(p))return file('/');
    return json({error:'לא נמצא'},404);
   }catch(x){console.error(x.stack);return json({error:'תקלה זמנית. נסו שוב.'},500)}
  },

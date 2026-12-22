@@ -2,8 +2,14 @@
   "name": "detective-cake",
   "main": "src/worker.js",
   "compatibility_date": "2026-11-01",
-  "assets": { "directory": "public", "binding": "ASSETS" },
-  "d1_databases": [{ "binding": "DB", "database_name": "detective-cake", "database_id": "local" }],
+  // Pages and fonts are bundled into the Worker: separate asset upload is not possible from the session that deploys this.
+  "rules": [
+    { "type": "Text", "globs": ["**/*.html", "**/*.css", "**/*.txt"], "fallthrough": false },
+    { "type": "Data", "globs": ["**/*.woff2"], "fallthrough": false }
+  ],
+  "d1_databases": [{ "binding": "DB", "database_name": "detective-cake", "database_id": "403c54b3-4140-4aff-a4a0-bce186828014" }],
+  "workers_dev": true,
+  "preview_urls": false,
   "triggers": { "crons": ["*/10 * * * *"] },
   // ORDERS_OPEN stays "false" until the owner is registered to sell. While closed no personal details are collected.
   // Secrets (never in this file): OWNER_PHONE, WA_TOKEN, WA_PHONE_ID
