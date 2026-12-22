@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8">
+<title>תעלומת העוגה הנעלמת</title>
+<meta name="claude:search" content="A Hebrew detective escape game for children, played on a phone. A parent enters the child's name and two friends, and the child solves five puzzles to find a missing birthday cake, ending with a personal certificate. The first puzzle is free, then a sample order form. Red and yellow illustrated party room. Also known as a digital escape room or mystery game.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Secular+One&family=Rubik:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light;--red:#c9342c;--deep:#4a0f16;--cream:#fff3e6;--sun:#ffcf33;--ink:#2b0b10}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--red);color:var(--ink);font:17px/1.6 Rubik,Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Secular One",Rubik,Arial,sans-serif;font-weight:400;line-height:1.1;margin:0 0 12px;text-wrap:balance}
+h1{font-size:clamp(36px,8vw,52px)}h2{font-size:clamp(28px,6vw,38px)}h3{font-size:21px}
+p{margin:0 0 14px}main{max-width:1060px;margin:auto}
+.art{display:block;width:100%;height:auto}
+.hero{display:grid;color:#fff}
+.hero>div{padding:26px 20px}
+.sheet{background:var(--cream);padding:26px 20px 40px}
+.sheet:only-child{min-height:100vh}
+.in{max-width:620px;margin:auto}
+@media(min-width:800px){.hero{grid-template-columns:1fr 1fr;align-items:center}}
+label{display:block;font-weight:600;margin-bottom:14px}
+input,select{display:block;width:100%;min-height:48px;margin-top:4px;padding:8px 12px;font:16px Rubik,Arial,sans-serif;border:2px solid var(--deep);border-radius:8px;background:#fff;color:var(--ink)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+button{min-height:50px;padding:10px 22px;border:0;border-radius:8px;background:var(--sun);color:var(--ink);font:400 19px "Secular One",Rubik,Arial,sans-serif;cursor:pointer;box-shadow:0 4px 0 #b98700}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #b98700}
+button.q{background:none;box-shadow:none;text-decoration:underline;font:16px Rubik,Arial,sans-serif;padding:8px}
+:focus-visible{outline:3px solid #1467d1;outline-offset:2px}
+.bar{display:flex;gap:6px;margin-bottom:20px}.bar i{flex:1;height:10px;border-radius:5px;background:#eccfb8}.bar i.on{background:var(--red)}
+.note{background:#fff;padding:18px;border-radius:4px;box-shadow:0 5px 0 #e8cbb2;margin:0 0 18px}
+.big{font:400 clamp(28px,8vw,44px)/1.3 "Secular One",Rubik,sans-serif;text-align:center;letter-spacing:.12em}
+.msg{min-height:28px;font-weight:600;margin:12px 0 0}.bad{color:#a81414}
+.sus{display:grid;gap:10px;margin-bottom:10px}
+.sus button{display:block;text-align:start;background:#fff;box-shadow:0 3px 0 #e8cbb2;width:100%}
+.sus span{display:block;font:16px/1.5 Rubik,Arial,sans-serif}
+.cert{background:#fff;border:8px double var(--red);padding:30px 18px;text-align:center;margin-bottom:20px}
+.cert b{display:block;font:400 clamp(34px,10vw,54px)/1.2 "Secular One",Rubik,sans-serif;color:var(--red);overflow-wrap:anywhere}
+.price{font:400 42px/1 "Secular One",Rubik,sans-serif;color:var(--red)}
+pre{white-space:pre-wrap;font:16px/1.6 Rubik,Arial,sans-serif;margin:0;overflow-wrap:anywhere}
+.small{font-size:14px}
+</style></head><body><main id="app"></main>
+<script>
+{
+const app=document.getElementById('app'),KEY='detective-cake-v1';
+const blank={view:'home',name:'',girl:'',age:'easy',f1:'',f2:'',step:0,hints:0,start:0,end:0};
+let S={...blank};
+const e=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const g=(m,f)=>S.girl?f:m, hard=()=>S.age==='hard';
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
+const go=p=>{Object.assign(S,p);save();draw();scrollTo(0,0)};
+
+// תמונת החדר. הכמויות כאן הן התשובה לחידה 1: 5 בלונים, 3 כוסות, 2 מתנות.
+const balloon=(x,y,c)=>`<path d="M${x} ${y+38}Q${x+12} ${y+80} ${x-2} 215" fill="none" stroke="#4a0f16" stroke-width="2"/><ellipse cx="${x}" cy="${y}" rx="29" ry="37" fill="${c}"/><path d="M${x-15} ${y-13}q4-14 15-15" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".65"/>`;
+const cup=x=>`<path d="M${x} 262h30l-5 42h-20z" fill="#1c8c95"/><path d="M${x+19} 262h11l-5 42h-9z" fill="#12686f"/>`;
+const gift=(x,y,w,h,c)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/><rect x="${x+w/2-6}" y="${y}" width="12" height="${h}" fill="#ffcf33"/><path d="M${x+w/2} ${y}q-26-28-28-6 6 10 28 6 26-28 28-6-6 10-28 6" fill="#ffcf33"/>`;
+const art=`<svg class="art" viewBox="0 0 600 440" role="img" aria-label="חדר מסיבה עם בלונים, כוסות, מתנות וצלחת עוגה ריקה">
+<rect width="600" height="440" fill="#ffb59a"/><path d="M0 0h600v64Q520 92 450 58T300 62 150 58 0 66z" fill="#ff9576"/>
+<rect x="405" y="78" width="140" height="150" rx="70" fill="#4a0f16"/><rect x="415" y="88" width="120" height="140" rx="60" fill="#16505a"/><circle cx="500" cy="128" r="17" fill="#fff3e6"/><path d="M475 88v140M415 165h120" stroke="#4a0f16" stroke-width="7"/>
+<rect y="370" width="600" height="70" fill="#8e1f20"/>
+${balloon(62,92,'#c9342c')}${balloon(122,68,'#ffcf33')}${balloon(182,100,'#1c8c95')}${balloon(242,70,'#fff3e6')}${balloon(302,98,'#c9342c')}
+<path d="M55 304h400l18 24H37z" fill="#fff3e6"/><path d="M37 328h436v26q-27 22-54 0-27 22-54 0-27 22-54 0-28 22-55 0-27 22-55 0-27 22-54 0-27 22-55 0-27 22-55 0z" fill="#f2d2ba"/><path d="M75 360v52M435 360v52" stroke="#4a0f16" stroke-width="12"/>
+${cup(75)}${cup(120)}${cup(165)}
+<ellipse cx="335" cy="294" rx="78" ry="13" fill="#d7a88e"/><ellipse cx="335" cy="289" rx="78" ry="13" fill="#fff"/><ellipse cx="335" cy="288" rx="52" ry="7" fill="#efdccd"/><circle cx="310" cy="287" r="4" fill="#5b2a18"/><circle cx="345" cy="290" r="5" fill="#5b2a18"/><circle cx="366" cy="286" r="3" fill="#5b2a18"/><circle cx="425" cy="311" r="4" fill="#5b2a18"/>
+${gift(492,340,78,72,'#1c8c95')}${gift(470,386,50,38,'#c9342c')}
+</svg>`;
+
+const ABC='אבגדהוזחטיכלמנסעפצקרשת';
+const shift=(w,n)=>[...w].map(c=>ABC[(ABC.indexOf(c)+n)%22]).join('');
+const norm=s=>s.trim().replace(/[\s"'.]/g,'').replace(/[ךםןףץ]/g,c=>({ך:'כ',ם:'מ',ן:'נ',ף:'פ',ץ:'צ'}[c]));
+
+const steps=[
+ {t:'המקרר הנעול',html:()=>`<p>${e(S.name)}, ${g('הבלש הראשי','הבלשית הראשית')}! חוזרים מהחצר והצלחת ריקה. העוגה נעלמה, ועל המקרר תלוי מנעול.</p>${art}<div class="note" style="margin-top:16px"><h3>הפתק שעל המנעול</h3>${hard()?'קודם: מספר הבלונים כפול מספר הכוסות.<br>ומיד אחר כך: מספר המתנות.':'קודם: כמה בלונים?<br>אחר כך: כמה כוסות?<br>ובסוף: כמה מתנות?'}</div>`,
+  ask:'מה הקוד בן 3 הספרות?',num:1,ok:()=>hard()?'152':'532',hint:()=>hard()?'5 כפול 3, ואחרי התוצאה כותבים את מספר המתנות.':'מתחילים מהבלונים. יש 5 בלונים.',win:'המנעול נפתח! בתוך המקרר מחכה פתק מוזר.'},
+ {t:'הפתק הסודי',html:()=>`<p>במקרר אין עוגה, רק מילה שנראית כמו ג׳יבריש:</p><div class="note big">${shift('בגינה',hard()?2:1)}</div><p>${hard()?'מי שכתב את הפתק הזיז כל אות שני מקומות קדימה באלף־בית.':'מי שכתב את הפתק החליף כל אות באות שבאה אחריה באלף־בית.'} צריך ללכת אחורה!</p><p class="note" style="text-align:center">א ב ג ד ה ו ז ח ט י כ ל מ נ ס ע פ צ ק ר ש ת</p>`,
+  ask:'איפה ממשיכים לחפש?',ok:()=>'בגינה',hint:()=>'האות הראשונה היא ב׳.',win:'נכון! רצים לגינה.'},
+ {t:'המחסן בגינה',html:()=>`<p>ליד המחסן נשמעת צעקה של ${e(S.f1)}: ״יש פה עקבות של מגפיים!״ על דלת המחסן כתובים מספרים, והאחרון נמחק.</p><div class="note big" dir="ltr">${hard()?'1 1 2 3 5 8 ?':'3 6 9 12 ?'}</div>`,
+  ask:'מה המספר החסר?',num:1,ok:()=>hard()?'13':'15',hint:()=>hard()?'מחברים את שני המספרים האחרונים.':'בכל פעם מוסיפים אותו מספר.',win:'הדלת נפתחת. בפנים יש שלושה רמזים!'},
+ {t:'מי לקח את העוגה?',html:()=>`<div class="note"><h3>מה מצאנו במחסן</h3>פירורים: מי שלקח <b>אוכל שוקולד</b>.<br>עקבות: מי שלקח <b>נעל מגפיים</b>.<br>שעון שנעצר: זה קרה <b>בשעה 17:00</b>.</div><p>רק אחד מתאים לכל שלושת הרמזים. את מי לחקור?</p>`,
+  pick:()=>[[S.f1,'שוקולד: כן. נעליים: ספורט. בשעה 17:00: כאן.'],[S.f2,'שוקולד: לא. נעליים: מגפיים. בשעה 17:00: כאן.'],['סבתא רותי','שוקולד: כן. נעליים: מגפיים. הלכה הביתה בשעה 16:00.'],['מר לוי השכן','שוקולד: כן. נעליים: מגפיים. בשעה 17:00: כאן.'],['דודה מיכל','שוקולד: לא. נעליים: סנדלים. בשעה 17:00: כאן.']],
+  ok:()=>'3',hint:()=>'סבתא רותי כבר הלכה לפני שזה קרה.',win:'מר לוי מחייך ומוציא מכתב מהכיס.'},
+ {t:'המכתב של מר לוי',html:()=>`<div class="note">אהבתי את העוגה, אבל היא נראתה לי עצובה.<br>רצתי הביתה להביא לה קישוטים.<br>ועכשיו היא הכי יפה בשכונה!<br>נשאר רק למצוא איפה החבאתי אותה.</div><p>התשובה מסתתרת בתוך המכתב. ${g('תסתכל','תסתכלי')} טוב על תחילת כל שורה.</p>`,
+  ask:'איפה העוגה?',ok:()=>'ארונ',hint:()=>'קוראים רק את האות הראשונה בכל שורה, מלמעלה למטה.',win:''}
+];
+
+function draw(){
+ const V={home,play,order,sent,end:finish};(V[S.view]||home)();
+}
+const on=(id,fn)=>document.getElementById(id).addEventListener('click',fn);
+
+function home(){
+ app.innerHTML=`<div class="hero"><div><h1>תעלומת העוגה הנעלמת</h1><p>משחק בלשים בטלפון, עם הילד או הילדה שלכם בתפקיד הראשי. חמש חידות, שני חברים שעוזרים, ועוגה אחת שצריך למצוא.</p><p><b>החידה הראשונה בחינם.</b> אין מה להדפיס ואין מה להוריד.</p></div>${art}</div>
+ <div class="sheet"><form class="in" id="f"><h2>מי חוקר היום?</h2>
+ <label>השם<input id="name" maxlength="16" required value="${e(S.name)}"></label>
+ <div class="two"><label>ילד או ילדה<select id="girl"><option value="">ילד</option><option value="1" ${S.girl?'selected':''}>ילדה</option></select></label>
+ <label>רמה<select id="age"><option value="easy">גיל 7 עד 9</option><option value="hard" ${hard()?'selected':''}>גיל 10 ומעלה</option></select></label>
+ <label>שם של חבר/ה<input id="f1" maxlength="16" required value="${e(S.f1)}"></label><label>עוד חבר/ה<input id="f2" maxlength="16" required value="${e(S.f2)}"></label></div>
+ <button>מתחילים לחקור</button></form></div>`;
+ const f=document.getElementById('f'),v=i=>document.getElementById(i).value.trim();
+ f.addEventListener('input',()=>{for(const i of['name','girl','age','f1','f2'])S[i]=document.getElementById(i).value});
+ f.addEventListener('submit',x=>{x.preventDefault();if(!v('name')||!v('f1')||!v('f2'))return;
+  go({name:v('name'),girl:v('girl'),age:v('age'),f1:v('f1'),f2:v('f2'),view:'play',step:0,hints:0,start:Date.now(),end:0})});
+}
+function play(){
+ const p=steps[S.step];
+ app.innerHTML=`<div class="sheet"><div class="in"><div class="bar" role="img" aria-label="חידה ${S.step+1} מתוך ${steps.length}">${steps.map((_,i)=>`<i class="${i<=S.step?'on':''}"></i>`).join('')}</div><h2>${p.t}</h2>${p.html()}
+ ${p.pick?`<div class="sus">${p.pick().map((s,i)=>`<button data-i="${i}">${e(s[0])}<span>${s[1]}</span></button>`).join('')}</div>`
+ :`<form id="a"><label>${p.ask}<input id="ans" autocomplete="off" ${p.num?'inputmode="numeric"':''}></label><button>לבדוק</button></form>`}
+ <p class="msg" id="m" role="status"></p><button class="q" id="h">רמז</button></div></div>`;
+ const m=document.getElementById('m');
+ const check=a=>{
+  if(norm(a)!==p.ok()){m.className='msg bad';m.textContent='עוד לא. '+g('תסתכל','תסתכלי')+' שוב על הרמזים.';return}
+  if(S.step===steps.length-1)return go({view:'end',end:Date.now()});
+  m.className='msg';m.textContent=p.win;
+  const old=document.getElementById('a')||app.querySelector('.sus');old.innerHTML='<button type="button" id="n">ממשיכים</button>';
+  document.getElementById('h').remove();on('n',()=>go(S.step===0?{view:'order'}:{step:S.step+1}));document.getElementById('n').focus();
+ };
+ if(p.pick)app.querySelectorAll('.sus button').forEach(b=>b.addEventListener('click',()=>check(b.dataset.i)));
+ else document.getElementById('a').addEventListener('submit',x=>{x.preventDefault();const i=document.getElementById('ans');if(i)check(i.value)});
+ let used=false;on('h',()=>{if(!used){used=true;S.hints++;save()}m.className='msg';m.textContent=p.hint()});
+}
+function order(){
+ app.innerHTML=`<div class="sheet"><div class="in"><h2>${e(S.name)} ${g('פתח','פתחה')} את המנעול הראשון!</h2><p>נשארו עוד ארבע חידות, חשוד אחד שצריך לתפוס, ותעודת בלש אישית עם השם ${e(S.name)}.</p>
+ <p><span class="price">29 ₪</span><br>תשלום אחד. אפשר לשחק שוב כמה שרוצים.</p>
+ <form id="o"><label>השם שלך<input id="parent" autocomplete="name" required maxlength="40"></label><label>טלפון<input id="phone" type="tel" autocomplete="tel" required pattern="[0-9\\- ]{9,13}" title="מספר טלפון"></label><button>להזמין את המשחק המלא</button></form>
+ <p class="small" style="margin-top:18px">זו גרסת דוגמה: ההזמנה לא נשלחת לאף אחד ולא נגבה כסף.</p></div></div>`;
+ document.getElementById('o').addEventListener('submit',x=>{x.preventDefault();sentInfo={p:document.getElementById('parent').value,t:document.getElementById('phone').value};go({view:'sent'})});
+}
+let sentInfo={p:'ישראלה',t:'055-5550123'};
+function sent(){
+ app.innerHTML=`<div class="sheet"><div class="in"><h2>קיבלנו את ההזמנה</h2><p>כך זה ייראה ללקוח: ״נשלח אליך פרטי תשלום בהקדם, ואחרי התשלום המשחק ייפתח בקישור אישי.״</p>
+ <div class="note"><h3>וכך תיראה ההודעה לבעל האתר</h3><pre>${e(`הזמנה חדשה: תעלומת העוגה, 29 ₪
+שם: ${sentInfo.p}
+טלפון: ${sentInfo.t}
+${g('הבלש','הבלשית')}: ${S.name}
+חברים: ${S.f1}, ${S.f2}
+רמה: ${hard()?'10 ומעלה':'7 עד 9'}`)}</pre></div><button id="c">להמשיך במשחק (רק בדוגמה)</button></div></div>`;
+ on('c',()=>go({view:'play',step:1}));
+}
+function finish(){
+ const min=Math.max(1,Math.round((S.end-S.start)/60000));
+ app.innerHTML=`<div class="sheet"><div class="in"><h2>העוגה בארון, והיא מקושטת!</h2><p>מר לוי לא גנב אותה. הוא הכין הפתעה, ו${e(S.name)} ${g('גילה','גילתה')} אותה ${g('ראשון','ראשונה')}.</p>
+ <div class="cert">תעודת ${g('בלש ראשי','בלשית ראשית')}<b>${e(S.name)}</b>${g('פתר','פתרה')} את תעלומת העוגה הנעלמת<br>יחד עם ${e(S.f1)} ו${e(S.f2)}<br>${min===1?'בדקה אחת':`ב־${min} דקות`}, ${S.hints===0?'בלי שום רמז':S.hints===1?'עם רמז אחד':`עם ${S.hints} רמזים`}</div><button id="r">לשחק מההתחלה</button></div></div>`;
+ on('r',()=>go({view:'home',step:0}));
+}
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>S);
+const boot=d=>{let o=d&&d.view?d:null;if(!o)try{o=JSON.parse(localStorage.getItem(KEY))}catch{}
+ if(o&&typeof o==='object')S={...blank,...o};if(!steps[S.step])S={...blank};draw()};
+hot?.ready?hot.ready(boot):boot(hot?.data);
+}
+</script></body></html>
