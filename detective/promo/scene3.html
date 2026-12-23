@@ -1,0 +1,51 @@
+<!DOCTYPE html><html lang="he" dir="rtl"><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;width:1080px;height:1920px;overflow:hidden;color:#2b0b10;font:600 50px/1.35 Rubik}
+#s,#s>svg.bg{position:absolute;inset:0}.a{position:absolute}
+.hook{right:60px;left:60px;top:170px;text-align:center;font:400 112px/1.05 "Secular One";color:#fff;text-shadow:0 8px 0 rgba(0,0,0,.28)}
+.hook b{display:inline-block;font-weight:400;background:#ffcf33;color:#2b0b10;padding:4px 34px 14px;border-radius:14px;text-shadow:none;box-shadow:0 12px 0 rgba(0,0,0,.25);transform:rotate(-2deg);margin-top:16px}
+.file{right:60px;left:60px;top:520px;height:820px}.tab{position:absolute;right:50px;top:-62px;height:90px;padding:10px 40px;border-radius:22px 22px 0 0;background:#d9a066;font:400 40px/1.4 "Secular One"}
+.back{position:absolute;inset:0;background:#d9a066;border-radius:22px;box-shadow:0 26px 40px rgba(0,0,0,.35)}
+.paper{position:absolute;inset:26px 26px 30px;background:#fffaf1;border-radius:8px;display:grid;align-content:center;justify-items:center;text-align:center;padding:30px;transform:rotate(-.6deg);box-shadow:0 4px 10px rgba(0,0,0,.2)}
+.bar{left:60px;right:60px;top:1390px;height:30px;border-radius:15px;background:rgba(0,0,0,.3);overflow:hidden}.bar i{display:block;height:100%;background:#ffcf33;border-radius:15px}
+.ask{left:60px;right:60px;top:1370px;text-align:center;font:400 84px/1.1 "Secular One";color:#fff}
+.url{direction:ltr;background:#ffcf33;border-radius:18px;padding:24px 0;font:600 42px/1.2 Rubik;text-align:center;box-shadow:0 12px 0 rgba(0,0,0,.25)}
+.row{display:flex;gap:16px;align-items:center;direction:rtl}.d{display:flex;gap:10px;direction:ltr}.d i{width:78px;height:92px;border-radius:12px;background:#16505a;color:#fff;font:400 60px/88px "Secular One";text-align:center}
+.card{left:40px;right:40px;top:500px;height:850px;background:#fffaf1;border-radius:40px;box-shadow:0 26px 0 rgba(0,0,0,.25);display:grid;place-items:center}</style><div id="s"></div><script>
+const c=v=>Math.max(0,Math.min(1,v)),back=x=>{x=c(x);return 1+2.7*(x-1)**3+1.7*(x-1)**2},ease=x=>1-(1-c(x))**3;
+const pop=(t,a,d=.4)=>`opacity:${c((t-a)*9)};transform:scale(${back((t-a)/d)})`;
+const BG=[['#e0483a','#7a1420'],['#7a4bd0','#2f1766'],['#1487b8','#0a3558'],['#1f5fa8','#0c2650'],['#a8315e','#4b0f2b']];
+const bg=(v,t)=>{const [a,b]=BG[v],x=540+Math.sin(t*.9)*170;return `<svg class="bg" viewBox="0 0 1080 1920"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient><linearGradient id="l" x2="0" y2="1"><stop stop-color="#fff3c4" stop-opacity=".5"/><stop offset="1" stop-color="#fff3c4" stop-opacity="0"/></linearGradient></defs><rect width="1080" height="1920" fill="url(#g)"/>${[0,1,2,3,4,5].map(i=>`<path d="M${i*200-20} 0h100v1920h-100z" fill="#fff" opacity=".035"/>`).join('')}<path d="M500 0h80L${x+430} 1700H${x-430}z" fill="url(#l)"/><path d="M430 0h220l-36 70H466z" fill="#2b0b10"/><path d="M0 1690h1080v230H0z" fill="#2b0b10" opacity=".55"/></svg>`};
+const det=(w,t)=>{const bob=Math.sin(t*3.2)*7,look=Math.sin(t*1.7)*5,bl=((t+1.2)%2.7)<.12?.12:1;return `<svg width="${w}" height="${w}" viewBox="0 0 300 300" style="display:block;overflow:visible"><path d="M40 300q-4-118 110-118t110 118z" fill="#2b0b10"/><path d="M150 182q96 0 106 118h-60q0-80-46-118z" fill="#4a0f16"/><path d="M112 190l38 58 38-58z" fill="#fff3e6"/><path d="M143 204h14l8 44-15 18-15-18z" fill="#c9342c"/><g transform="translate(0 ${bob*.4})"><circle cx="150" cy="122" r="66" fill="#ffd9bd"/><path d="M150 56a66 66 0 0 1 0 132q38-20 38-66t-38-66z" fill="#f2b890"/><path d="M72 92q78-36 156 0l16 11q-94-28-188 0z" fill="#8a4a2b"/><path d="M84 88Q84 8 150 8t66 80q-66-24-132 0z" fill="#b9693c"/><path d="M85 74q65-24 130 0v13q-65-22-130 0z" fill="#2b0b10"/><ellipse cx="${126+look*.5}" cy="126" rx="7.5" ry="${8.5*bl}" fill="#2b0b10"/><path d="M128 156q22 17 44 0" fill="none" stroke="#2b0b10" stroke-width="5.5" stroke-linecap="round"/></g><g transform="translate(${look} ${bob})"><path d="M202 152l44 56" stroke="#8a4a2b" stroke-width="15" stroke-linecap="round"/><circle cx="180" cy="126" r="33" fill="#e4f6f7" stroke="#ffcf33" stroke-width="10"/><ellipse cx="180" cy="127" rx="13" ry="${15*bl}" fill="#2b0b10"/><path d="M160 116q5-13 17-14" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/><circle cx="244" cy="210" r="19" fill="#ffd9bd"/></g></svg>`};
+
+const choc=t=>{const S=190,o=[[1,1,1],[0,2,2],[2,0,2],[1,1,3],[0,0,4],[3,3,1],[0,1,3]],k=Math.floor(t/.8)%o.length,[x,y,n]=o[k],f=Math.min(1,(t/.8%1)*5,(1-t/.8%1)*5);let h='';
+ for(let i=0;i<16;i++){const X=(i%4)*S,Y=(i>>2)*S;h+=`<rect x="${X}" y="${Y}" width="${S}" height="${S}" fill="#7a3d1f"/><path d="M${X+14} ${Y+S-14}V${Y+14}H${X+S-14}l-20 20H${X+34}V${Y+S-34}z" fill="#a85f35"/><path d="M${X+S-14} ${Y+14}V${Y+S-14}H${X+14}l20-20H${X+S-34}V${Y+34}z" fill="#54260f"/>`}
+ for(let i=0;i<5;i++)h+=`<path d="M${i*S} 0V760M0 ${i*S}H760" stroke="#fff3e6" stroke-width="10" stroke-linecap="square"/>`;
+ return `<svg width="790" height="790" viewBox="-15 -15 790 790">${h}<rect x="${x*S}" y="${y*S}" width="${n*S}" height="${n*S}" fill="#ffcf33" fill-opacity="${.38*f}" stroke="#ffcf33" stroke-width="16" stroke-opacity="${f}"/></svg>`};
+const stick=(x,y,v,r=0)=>`<g transform="translate(${x} ${y}) rotate(${(v?90:0)+r})"><rect x="-64" y="-13" width="128" height="32" rx="14" fill="#000" opacity=".16"/><rect x="-64" y="-15" width="128" height="28" rx="14" fill="#e8a94f"/><rect x="-54" y="-9" width="108" height="7" rx="3.5" fill="#fbd793"/></g>`;
+const SEG={a:[0,-145,0],f:[-72,-73,1],b:[72,-73,1],g:[0,0,0],e:[-72,73,1],c:[72,73,1],d:[0,145,0]};
+const dig=(x,on,w)=>[...on].map((k,i)=>stick(x+SEG[k][0],SEG[k][1],SEG[k][2],w*Math.sin(i*2+w))).join('');
+const eq=t=>{const p=.5+.5*Math.sin(t*5);return `<div style="text-align:center"><svg width="980" height="430" viewBox="-20 -215 1010 430">${dig(110,'afgecd',0)}<g>${stick(305,0,0)}${stick(305,0,1)}</g>${dig(490,'fgbc',0)}${stick(675,-32,0)}${stick(675,32,0)}${dig(865,'fgbc',0)}</svg><div style="font:400 76px/1.25 'Secular One';color:#5a2fae;margin-top:30px">מזיזים מקל אחד<br>והתרגיל נכון</div><div style="display:inline-block;margin-top:18px;padding:6px 34px 12px;border-radius:18px;background:#d6402f;color:#fff;font-size:46px;transform:scale(${1+.05*p})">יש יותר מפתרון אחד!</div></div>`};
+const cup=(n,x,y,w,h,l)=>`${l>0?`<rect x="${x+7}" y="${y+h-l}" width="${w-14}" height="${l-4}" fill="#35b4ea"/>`:''}<path d="M${x} ${y}V${y+h}H${x+w}V${y}" fill="none" stroke="#2b0b10" stroke-width="14" stroke-linejoin="round" stroke-linecap="round"/><text x="${x+w/2}" y="${y+h/2+30}" text-anchor="middle" font-family="Secular One" font-size="84" fill="#c9342c">${n}</text>`;
+const pipe=(x0,y,x1,y1)=>`<path d="M${x0} ${y}H${x1}V${y1}" fill="none" stroke="#2b0b10" stroke-width="54" stroke-linejoin="round"/><path d="M${x0+(x1>x0?-14:14)} ${y}H${x1}V${y1+2}" fill="none" stroke="#fffaf1" stroke-width="30" stroke-linejoin="round"/>`;
+const plug=(x,y)=>`<path d="M${x} ${y-20}V${y+20}" stroke="#2b0b10" stroke-width="12"/>`;
+const pipes=t=>{const l=20+80*c(t/8.5),d=(t*1.7)%1;return `<svg width="940" height="810" viewBox="0 0 960 830">
+ <path d="M400 0h110q40 0 40 40v26h-56V56H400z" fill="#8b98a5" stroke="#2b0b10" stroke-width="10"/><path d="M430-6h40" stroke="#c9342c" stroke-width="22"/>
+ <path d="M510 72h24l-4 ${238-l}h-16z" fill="#35b4ea"/><circle cx="522" cy="${90+d*(200-l)}" r="15" fill="#bfeaff"/>
+ ${cup(1,390,130,200,180,l)}${cup(2,70,370,180,170,0)}${cup(3,640,370,180,170,0)}${cup(4,240,630,180,170,0)}${cup(5,460,630,170,170,0)}${cup(6,775,630,170,170,0)}
+ ${pipe(390,190,160,345)}${plug(285,190)}${pipe(590,190,730,345)}${pipe(250,450,330,605)}${pipe(640,450,545,605)}${pipe(820,450,870,605)}<path d="M850 545h40" stroke="#2b0b10" stroke-width="12"/></svg>`};
+const V=[
+ {h:'כמה ריבועים<br><b>יש בשוקולד?</b>',q:9,b:choc,a:'לא 16! אז כמה?'},
+ {h:'6 + 4 = 4 ???<br><b>תתקנו את זה!</b>',q:9,b:eq,a:'איזה מקל הזזתם?'},
+ {h:'איזו כוס<br><b>תתמלא ראשונה?</b>',q:9,b:pipes,a:'2, 3, 4, 5 או 6?'}
+];
+V[1].h='התרגיל לא נכון!<br><b>תצליחו לתקן?</b>';
+function render(v,t){const p=V[v],q=p.q,e=q+2.4,s=document.getElementById('s');let o=bg(v,t);
+ if(t<e){o+=`<div class="a hook" style="top:180px;font-size:${v==1?100:112}px;transform:scale(${1+.12*(1-ease(t/.35))+.015*Math.sin(t*5)})">${p.h}</div><div class="a card" style="transform:rotate(${.5*Math.sin(t*2)}deg)">${p.b(t)}</div><div class="a" style="left:20px;top:1540px">${det(300,t)}</div>`;
+  if(t<q)o+=`<div class="a bar" style="top:1425px"><i style="width:${100*(1-c(t/q))}%"></i></div>`;
+  else o+=`<div class="a ask" style="top:1395px;transform:scale(${back((t-q)/.35)*(1+.025*Math.sin((t-q)*9))})">${p.a}<br><span style="color:#ffcf33">כתבו בתגובות!</span></div>`;
+ }else{const u=t-e,names=['נועם','מאיה','איתי'],n=names[Math.min(2,Math.floor(u/1.3))],f=c((u%1.3)*6);
+  o+=`<div class="a hook" style="font-size:104px;top:160px;${pop(u,0)}">הבלש הראשי?<br><b>הילד שלכם!</b></div>
+  <div class="a" style="left:290px;top:500px;width:500px;height:800px;border-radius:64px;background:#14090b;padding:20px;box-shadow:0 34px 50px rgba(0,0,0,.4);transform:translateY(${900*(1-ease(u/.5))}px) rotate(${-3+2*Math.sin(u*1.6)}deg)"><div style="height:100%;border-radius:46px;background:#fff3e6;overflow:hidden;text-align:center;padding:44px 24px 0"><div style="font-size:34px;color:#8e1f20">הבלש הראשי:</div><div style="font:400 ${n.length>4?100:112}px/1.15 'Secular One';color:#c9342c;opacity:${u<2.6||f?f:1}">${n}</div><div style="font-size:34px;line-height:1.35;margin:8px 0 20px">העוגה נעלמה,<br>ועל המקרר תלוי מנעול!</div><div class="d" style="justify-content:center">${[0,1,2].map(()=>'<i>?</i>').join('')}</div><div style="margin:16px 0 0 36px">${det(370,t)}</div></div></div>
+  <div class="a" style="left:60px;width:880px;top:1350px"><div style="text-align:center;color:#fff;font:400 60px/1.2 'Secular One';margin-bottom:18px;${pop(u,.6)}">משחק בלשים אישי בטלפון<br>החידה הראשונה בחינם</div><div class="url" style="${pop(u,.9)}">detective-cake.balashim.workers.dev</div></div>`}
+ s.innerHTML=o}
+</script></html>
