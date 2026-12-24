@@ -1,0 +1,40 @@
+<!DOCTYPE html><html lang="he" dir="rtl"><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;width:1080px;height:1920px;overflow:hidden;font:400 60px/1.2 "Secular One"}
+#s{position:absolute;inset:0}.a{position:absolute}svg.f{position:absolute;inset:0}
+.h{left:40px;right:40px;top:170px;text-align:center;font-size:122px;line-height:1.12}
+.k{left:60px;right:60px;top:1385px;text-align:center;font-size:86px;line-height:1.15}
+.bar{left:60px;right:60px;top:1400px;height:26px;border-radius:13px;background:rgba(0,0,0,.2);overflow:hidden}.bar i{display:block;height:100%;border-radius:13px}
+</style><div id="s"></div><script>
+const c=v=>Math.max(0,Math.min(1,v)),back=x=>{x=c(x);return 1+2.7*(x-1)**3+1.7*(x-1)**2};
+const F=(bg,s)=>`<svg class="f" viewBox="0 0 1080 1920"><rect width="1080" height="1920" fill="${bg}"/>${s}</svg>`;
+const H=(t,x,col)=>`<div class="a h" style="color:${col};transform:scale(${1+.015*Math.sin(t*5)})">${x}</div>`;
+const K=(t,t0,x,col)=>t>t0?`<div class="a k" style="color:${col};transform:scale(${back((t-t0)/.35)*(1+.02*Math.sin((t-t0)*9))})">${x}</div>`:'';
+const B=(p,col)=>p>0?`<div class="a bar"><i style="width:${100*c(p)}%;background:${col}"></i></div>`:'';
+// 0: Star of David, 6 lines: 6 small triangles and 2 large
+const P=[0,1,2,3,4,5].map(i=>[540+430*Math.sin(i*Math.PI/3),945-430*Math.cos(i*Math.PI/3)]),LN=[0,1,2,3,4,5].map(i=>[P[i],P[(i+2)%6]]);
+const X=([a,b],[d,e])=>{const D=(a[0]-b[0])*(d[1]-e[1])-(a[1]-b[1])*(d[0]-e[0]),m=a[0]*b[1]-a[1]*b[0],n=d[0]*e[1]-d[1]*e[0];return [(m*(d[0]-e[0])-(a[0]-b[0])*n)/D,(m*(d[1]-e[1])-(a[1]-b[1])*n)/D]};
+const TR=[[P[0],X(LN[0],LN[5]),X(LN[4],LN[5])],[P[0],P[2],P[4]],[P[2],X(LN[0],LN[1]),X(LN[2],LN[1])],[P[1],P[3],P[5]]];
+const star=t=>{const T=TR[Math.floor(t/1.1)%4],f=t>1&&t<5.4?Math.sin(Math.PI*(t/1.1%1)):0,L=LN.map(([a,b])=>`M${a}L${b}`).join('');return F('#0a1238',`<path d="M${T.join('L')}z" fill="#ff3d8b" opacity="${.75*f}"/><path d="${L}" stroke="#19e3ff" stroke-width="${34+8*Math.sin(t*4)}" opacity=".22" stroke-linecap="round"/><path d="${L}" stroke="#19e3ff" stroke-width="13" stroke-linecap="round"/><path d="${L}" stroke="#e8fdff" stroke-width="4" stroke-linecap="round"/>`)+H(t,'כמה משולשים<br><span style="color:#ff5fa0">יש במגן דוד?</span>','#fff')};
+// 1: one 6 among 9s
+const nine=t=>{let s='';for(let r=0;r<8;r++){s+=`<text x="85" y="${600+r*104}" font-size="56" fill="#b36b00" text-anchor="middle">${r+1}</text>`;for(let k=0;k<8;k++)s+=`<text x="${195+k*107}" y="${610+r*104}" font-size="104" text-anchor="middle" fill="#1b1b1b">${r==5&&k==2?6:9}</text>`}return F('#ffd21f',`<g font-family="Secular One">${s}</g>`)+H(t,'יש כאן 6 אחד<br><span style="background:#1b1b1b;color:#ffd21f;padding:0 34px 12px;border-radius:20px">תמצאו אותו!</span>','#1b1b1b')};
+// 2: count the cherries that cross
+const CH=[];{let T=-.95;for(let i=0;i<17;i++){CH.push([T,[0,3,1,4,2][i%5],1]);T+=.62-.021*i}}const LE=[.9,2.4,3.9,5.2].map(a=>[a,[0,1,2,3,4].sort((x,y)=>{const g=l=>Math.min(9,...CH.filter(c=>c[1]==l).map(c=>Math.abs(c[0]-a)));return g(y)-g(x)})[0],0]);
+const fly=t=>{let s='';for(const [T,l,k] of [...CH,...LE]){const p=(t-T)/1.9;if(p<0||p>1)continue;const x=-110+1300*p,y=640+l*165+26*Math.sin(p*9+l);s+=k?`<g transform="translate(${x} ${y}) rotate(${25*Math.sin(p*8)})"><path d="M0-8Q0-66 34-84" stroke="#2f7a4a" stroke-width="9" fill="none"/><path d="M34-84q32-20 52 4-28 20-52-4z" fill="#46a865"/><circle cy="22" r="46" fill="#d6142c"/><circle cx="-15" cy="6" r="11" fill="#ffb3bd"/></g>`:`<g transform="translate(${x} ${y}) rotate(${p*200})"><ellipse rx="62" ry="44" fill="#ffd500"/><ellipse cx="-14" cy="-14" rx="20" ry="9" fill="#fff3a0"/><path d="M58-8l20 8-20 8z" fill="#e8b800"/></g>`}return F('#c9f0ff',`<path d="M0 540h1080v840H0z" fill="#fff" opacity=".6"/>${s}`)+H(t,t<8.35?'תספרו מהר!<br><span style="color:#d6142c">כמה דובדבנים?</span>':'כמה דובדבנים<br><span style="color:#d6142c">עברו כאן?</span>','#123a5c')};
+// 3: equal lines
+const lines=t=>{const L=(y,d,col)=>`<path d="M260 ${y}H820" stroke="${col}" stroke-width="20" stroke-linecap="round"/><path d="M${260+d*85} ${y-85}L260 ${y}l${d*85} 85M${820-d*85} ${y-85}L820 ${y}l${-d*85} 85" fill="none" stroke="#222" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>`,n=(y,x,col)=>`<circle cx="970" cy="${y}" r="58" fill="${col}"/><text x="970" y="${y+27}" font-size="76" fill="#fff" text-anchor="middle" font-family="Secular One">${x}</text>`;return F('#fff',`<path d="M0 0h1080v480H0z" fill="#ff6a13"/>${L(740,1,'#1769ff')}${L(1100,-1,'#e5162e')}${n(740,1,'#1769ff')}${n(1100,2,'#e5162e')}`)+H(t,t<4?'איזה קו<br>ארוך יותר?':'בטוחים?<br>תסתכלו שוב!','#fff')};
+// 4: duck race
+const DK=[['#ffce1f',7.75,.13,0],['#ff4d5e',7.4,.12,2],['#35c46a',6.45,-.17,1],['#a45cff',8,.16,3.4]];
+const prog=(d,t)=>{const x=c((t-1.6)/d[1]);return c(x+d[2]*Math.sin(Math.PI*x)*(1+.45*Math.sin(x*11+d[3])))};
+const duck=(x,y,col,t)=>`<g transform="translate(${x} ${y+7*Math.sin(t*9+y)}) rotate(${4*Math.sin(t*8+y)})"><path d="M-78 0q10 66 74 62 66-4 62-56-20-14-50-6-46 12-86 0z" fill="${col}"/><circle cx="34" cy="-36" r="42" fill="${col}"/><path d="M70-42q40 0 42 14-20 16-46 8z" fill="#ff8a1f"/><circle cx="46" cy="-46" r="8" fill="#1b1b1b"/><path d="M-40 14q30 30 62 0" stroke="#000" stroke-opacity=".22" stroke-width="8" fill="none" stroke-linecap="round"/></g>`;
+const race=t=>{let s='';for(let i=0;i<4;i++){s+=`<rect y="${530+i*210}" width="1080" height="210" fill="${i%2?'#2aa9e0':'#38b8ee'}"/><path d="M${-200+(t*90)%200} ${715+i*210}${'q25-16 50 0t50 0t50 0t50 0'.repeat(7)}" stroke="#fff" stroke-opacity=".45" stroke-width="7" fill="none"/>`}
+ for(let y=0;y<28;y++)for(let k=0;k<2;k++)s+=`<rect x="${900+k*30}" y="${530+y*30}" width="30" height="30" fill="${(y+k)%2?'#fff':'#1b1b1b'}"/>`;
+ DK.forEach((d,i)=>s+=duck(120+720*prog(d,Math.min(t,8.05)),640+i*210,d[0],t));const w=1.6+6.45;if(t>w)s+=`<g transform="translate(896 985) scale(${back((t-w)/.3)})"><path d="M-46 0l-10-58 32 26 24-42 24 42 32-26-10 58z" fill="#ffd21f" stroke="#a86a00" stroke-width="6" stroke-linejoin="round"/></g>`;
+ return F('#0c3b66',s)+H(t,t<1.6?'בחרו ברווז!<br><span style="color:#ffd21f">מהר, מתחילים</span>':t<w?'מי ינצח?<br><span style="color:#ffd21f">אל תחליפו!</span>':'הירוק ניצח!<br><span style="color:#ffd21f">צדקתם?</span>','#fff')};
+const V=[
+ {q:7,D:9.6,r:t=>star(t)+B(1-t/7,'#ff5fa0')+K(t,7,'כמה ספרתם?<br><span style="color:#19e3ff">כתבו בתגובות!</span>','#fff')},
+ {q:7,D:9.6,r:t=>nine(t)+B(1-t/7,'#1b1b1b')+K(t,7,'באיזו שורה?<br>כתבו בתגובות!','#1b1b1b')},
+ {q:8.4,D:11,r:t=>fly(t)+K(t,8.4,'כמה ספרתם?<br><span style="color:#d6142c">בלי הלימונים!</span>','#123a5c')},
+ {q:6,D:8.8,r:t=>lines(t)+B(1-t/6,'#ff6a13')+K(t,6,'1, 2 או שווים?<br><span style="color:#ff6a13">כתבו בתגובות!</span>','#222')},
+ {q:8.05,D:10.8,r:t=>race(t)+K(t,8.4,'איזה ברווז בחרתם?<br><span style="color:#ffd21f">כתבו בתגובות!</span>','#fff')}];
+function render(v,t){document.getElementById('s').innerHTML=V[v].r(t)}
+</script></html>
